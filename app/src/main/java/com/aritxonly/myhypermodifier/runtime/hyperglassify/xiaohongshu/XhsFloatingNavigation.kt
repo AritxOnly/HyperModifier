@@ -61,9 +61,12 @@ internal object XhsFloatingNavigation {
             useWindowGpuBackdrop = true,
             useHardwareBackdrop = true,
             allowSoftwareBackdrop = false,
-            minimumCaptureIntervalMs = 200L,
+            // Follow real draws (scroll, animation, touch bursts) at up to 60 fps instead of
+            // polling at 5 fps: OnDraw frame commits + the 240/1000 ms touch bursts drive samples,
+            // while a static page stops capturing entirely.
+            minimumCaptureIntervalMs = 16L,
             sampleBackdropOnSourceFrame = true,
-            continuousBackdropSampling = true,
+            continuousBackdropSampling = false,
             glassTintAlpha = 0.58f,
             stableNavigationInset = true,
             lateAttachWindowMs = 30_000L,
