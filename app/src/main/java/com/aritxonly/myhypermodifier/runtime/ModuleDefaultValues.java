@@ -30,6 +30,7 @@ public final class ModuleDefaultValues {
     public static final boolean DOUYIN_LITE_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean KUAISHOU_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean KUAISHOU_LITE_FLOATING_NAVIGATION_ENABLED = true;
+    public static final boolean XHS_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean WECHAT_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean QQ_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean QQ_MUSIC_FLOATING_NAVIGATION_ENABLED = true;

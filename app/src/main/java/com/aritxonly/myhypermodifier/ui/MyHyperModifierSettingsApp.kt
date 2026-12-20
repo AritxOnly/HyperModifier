@@ -139,6 +139,7 @@ internal enum class SettingsDestination(val key: String, val label: String) {
     Alipay("alipay", "支付宝"),
     Douyin("douyin", "抖音"),
     Kuaishou("kuaishou", "快手"),
+    Xiaohongshu("xiaohongshu", "小红书"),
     Social("social", "微信 / QQ"),
     QQMusic("qq-music", "QQ音乐"),
     XiaomiCommunity("xiaomi-community", "小米社区"),
@@ -199,6 +200,7 @@ private data class RestartScopeDefaults(
     val alipay: Boolean = false,
     val douyin: Boolean = false,
     val kuaishou: Boolean = false,
+    val xiaohongshu: Boolean = false,
     val socialApps: Boolean = false,
     val qqMusic: Boolean = false,
     val ecommerceApps: Boolean = false,
@@ -210,7 +212,7 @@ private fun SettingsDestination.requiredRestartScopes(): RestartScopeDefaults = 
     SettingsDestination.Compatibility -> RestartScopeDefaults(
         systemUi = true, launcher = true, plugin = true, miLink = true, xiaomiHealth = true,
         nio = true, music = true, market = true, miHome = true, amap = true, xiaomiCommunity = true,
-        bilibili = true, douyin = true, kuaishou = true,
+        bilibili = true, douyin = true, kuaishou = true, xiaohongshu = true,
         alipay = true, socialApps = true, qqMusic = true,
         ecommerceApps = true,
         spotify = true, systemSettings = true,
@@ -223,7 +225,7 @@ private fun SettingsDestination.requiredRestartScopes(): RestartScopeDefaults = 
     SettingsDestination.NavigationGlass -> RestartScopeDefaults(
         xiaomiHealth = true, nio = true, music = true, market = true, miHome = true, amap = true,
         bilibili = true, spotify = true, douyin = true,
-        kuaishou = true, alipay = true, socialApps = true, qqMusic = true,
+        kuaishou = true, xiaohongshu = true, alipay = true, socialApps = true, qqMusic = true,
         xiaomiCommunity = true, ecommerceApps = true,
     )
     SettingsDestination.Ecommerce -> RestartScopeDefaults(ecommerceApps = true)
@@ -237,6 +239,7 @@ private fun SettingsDestination.requiredRestartScopes(): RestartScopeDefaults = 
     SettingsDestination.Alipay -> RestartScopeDefaults(alipay = true)
     SettingsDestination.Douyin -> RestartScopeDefaults(douyin = true)
     SettingsDestination.Kuaishou -> RestartScopeDefaults(kuaishou = true)
+    SettingsDestination.Xiaohongshu -> RestartScopeDefaults(xiaohongshu = true)
     SettingsDestination.Social -> RestartScopeDefaults(socialApps = true)
     SettingsDestination.QQMusic -> RestartScopeDefaults(qqMusic = true)
     SettingsDestination.Bilibili -> RestartScopeDefaults(bilibili = true)
@@ -364,6 +367,7 @@ fun MyHyperModifierSettingsApp() {
     var restartAlipay by remember { mutableStateOf(false) }
     var restartDouyin by remember { mutableStateOf(false) }
     var restartKuaishou by remember { mutableStateOf(false) }
+    var restartXiaohongshu by remember { mutableStateOf(false) }
     var restartSocialApps by remember { mutableStateOf(false) }
     var restartQQMusic by remember { mutableStateOf(false) }
     var restartEcommerceApps by remember { mutableStateOf(false) }
@@ -499,6 +503,7 @@ fun MyHyperModifierSettingsApp() {
                             restartAlipay = restartAlipay,
                             restartDouyin = restartDouyin,
                             restartKuaishou = restartKuaishou,
+                            restartXiaohongshu = restartXiaohongshu,
                             restartSocialApps = restartSocialApps,
                             restartQQMusic = restartQQMusic,
                             restartEcommerceApps = restartEcommerceApps,
@@ -525,6 +530,7 @@ fun MyHyperModifierSettingsApp() {
                             onAlipayChange = { restartAlipay = it },
                             onDouyinChange = { restartDouyin = it },
                             onKuaishouChange = { restartKuaishou = it },
+                            onXiaohongshuChange = { restartXiaohongshu = it },
                             onSocialAppsChange = { restartSocialApps = it },
                             onQQMusicChange = { restartQQMusic = it },
                             onEcommerceAppsChange = { restartEcommerceApps = it },
@@ -548,6 +554,7 @@ fun MyHyperModifierSettingsApp() {
                                     restartAlipay = false
                                     restartDouyin = false
                                     restartKuaishou = false
+                                    restartXiaohongshu = false
                                     restartSocialApps = false
                                     restartQQMusic = false
                                     restartEcommerceApps = false
@@ -564,7 +571,7 @@ fun MyHyperModifierSettingsApp() {
                                             settings.systemUiRetryGeneration + 1,
                                     ))
                                 }
-                                restartSelectedScope(restartSystemUi, restartPlugin, restartMiLink, restartXiaomiHealth, restartMusic, restartMarket, restartMiHome, restartAmap, restartXiaomiCommunity, restartBilibili, restartSpotify, restartSystem, restartSettings, launcher = restartLauncher, douyin = restartDouyin, kuaishou = restartKuaishou, alipay = restartAlipay, socialApps = restartSocialApps, qqMusic = restartQQMusic, ecommerceApps = restartEcommerceApps, nio = restartNio) {
+                                restartSelectedScope(restartSystemUi, restartPlugin, restartMiLink, restartXiaomiHealth, restartMusic, restartMarket, restartMiHome, restartAmap, restartXiaomiCommunity, restartBilibili, restartSpotify, restartSystem, restartSettings, launcher = restartLauncher, douyin = restartDouyin, kuaishou = restartKuaishou, xiaohongshu = restartXiaohongshu, alipay = restartAlipay, socialApps = restartSocialApps, qqMusic = restartQQMusic, ecommerceApps = restartEcommerceApps, nio = restartNio) {
                                     restartState = if (it) ScopeRestartState.Succeeded else ScopeRestartState.Failed
                                 }
                             },
@@ -652,6 +659,7 @@ internal fun MyHyperModifierDetailSettingsApp(
     var restartAlipay by remember { mutableStateOf(defaultScopes.alipay) }
     var restartDouyin by remember { mutableStateOf(defaultScopes.douyin) }
     var restartKuaishou by remember { mutableStateOf(defaultScopes.kuaishou) }
+    var restartXiaohongshu by remember { mutableStateOf(defaultScopes.xiaohongshu) }
     var restartSocialApps by remember { mutableStateOf(defaultScopes.socialApps) }
     var restartQQMusic by remember { mutableStateOf(defaultScopes.qqMusic) }
     var restartEcommerceApps by remember { mutableStateOf(defaultScopes.ecommerceApps) }
@@ -703,6 +711,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                                     restartAlipay = defaultScopes.alipay
                                     restartDouyin = defaultScopes.douyin
                                     restartKuaishou = defaultScopes.kuaishou
+                                    restartXiaohongshu = defaultScopes.xiaohongshu
                                     restartSocialApps = defaultScopes.socialApps
                                     restartQQMusic = defaultScopes.qqMusic
                                     restartEcommerceApps = defaultScopes.ecommerceApps
@@ -745,6 +754,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                             restartAlipay = restartAlipay,
                             restartDouyin = restartDouyin,
                             restartKuaishou = restartKuaishou,
+                            restartXiaohongshu = restartXiaohongshu,
                             restartSocialApps = restartSocialApps,
                             restartQQMusic = restartQQMusic,
                             restartEcommerceApps = restartEcommerceApps,
@@ -769,6 +779,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                             onAlipayChange = { restartAlipay = it },
                             onDouyinChange = { restartDouyin = it },
                             onKuaishouChange = { restartKuaishou = it },
+                            onXiaohongshuChange = { restartXiaohongshu = it },
                             onSocialAppsChange = { restartSocialApps = it },
                             onQQMusicChange = { restartQQMusic = it },
                             onEcommerceAppsChange = { restartEcommerceApps = it },
@@ -792,6 +803,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                                     restartAlipay = false
                                     restartDouyin = false
                                     restartKuaishou = false
+                                    restartXiaohongshu = false
                                     restartSocialApps = false
                                     restartQQMusic = false
                                     restartEcommerceApps = false
@@ -808,7 +820,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                                             settings.systemUiRetryGeneration + 1,
                                     ))
                                 }
-                                restartSelectedScope(restartSystemUi, restartPlugin, restartMiLink, restartXiaomiHealth, restartMusic, restartMarket, restartMiHome, restartAmap, restartXiaomiCommunity, restartBilibili, restartSpotify, restartSystem, restartSettings, launcher = restartLauncher, douyin = restartDouyin, kuaishou = restartKuaishou, alipay = restartAlipay, socialApps = restartSocialApps, qqMusic = restartQQMusic, ecommerceApps = restartEcommerceApps, nio = restartNio) {
+                                restartSelectedScope(restartSystemUi, restartPlugin, restartMiLink, restartXiaomiHealth, restartMusic, restartMarket, restartMiHome, restartAmap, restartXiaomiCommunity, restartBilibili, restartSpotify, restartSystem, restartSettings, launcher = restartLauncher, douyin = restartDouyin, kuaishou = restartKuaishou, xiaohongshu = restartXiaohongshu, alipay = restartAlipay, socialApps = restartSocialApps, qqMusic = restartQQMusic, ecommerceApps = restartEcommerceApps, nio = restartNio) {
                                     restartState = if (it) ScopeRestartState.Succeeded else ScopeRestartState.Failed
                                 }
                             },
@@ -905,6 +917,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                     SettingsDestination.DouyinLite -> DouyinSettingsPage(padding, settings, ::update, { scrollProgress = it }, lite = true)
                     SettingsDestination.Kuaishou -> KuaishouSettingsPage(padding, settings, ::update, { scrollProgress = it }, lite = false)
                     SettingsDestination.KuaishouLite -> KuaishouSettingsPage(padding, settings, ::update, { scrollProgress = it }, lite = true)
+                    SettingsDestination.Xiaohongshu -> XiaohongshuSettingsPage(padding, settings, ::update, { scrollProgress = it })
                     SettingsDestination.Social -> SocialNavigationSettingsPage(padding, settings, ::update, { scrollProgress = it })
                     SettingsDestination.QQMusic -> QQMusicSettingsPage(padding, settings, ::update) { scrollProgress = it }
                     SettingsDestination.XiaomiCommunity -> XiaomiCommunitySettingsPage(padding, settings, ::update) { scrollProgress = it }
@@ -1268,6 +1281,12 @@ private fun scopeStatuses(
         packageName = ModuleScopePackage.KUAISHOU_LITE,
         hasModification = settings.kuaishouLiteFloatingNavigationEnabled,
         isActive = framework.isActive(ModuleScopePackage.KUAISHOU_LITE),
+    ),
+    ScopeStatus(
+        appName = "小红书",
+        packageName = ModuleScopePackage.XHS,
+        hasModification = settings.xhsFloatingNavigationEnabled,
+        isActive = framework.isActive(ModuleScopePackage.XHS),
     ),
     ScopeStatus(
         appName = "QQ音乐",

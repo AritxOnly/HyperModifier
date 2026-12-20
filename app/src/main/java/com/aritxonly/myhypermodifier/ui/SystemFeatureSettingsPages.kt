@@ -967,6 +967,7 @@ internal fun RestartScopeDialogContent(
     restartAlipay: Boolean,
     restartDouyin: Boolean,
     restartKuaishou: Boolean,
+    restartXiaohongshu: Boolean,
     restartSocialApps: Boolean,
     restartQQMusic: Boolean,
     restartEcommerceApps: Boolean,
@@ -988,6 +989,7 @@ internal fun RestartScopeDialogContent(
     onAlipayChange: (Boolean) -> Unit,
     onDouyinChange: (Boolean) -> Unit,
     onKuaishouChange: (Boolean) -> Unit,
+    onXiaohongshuChange: (Boolean) -> Unit,
     onSocialAppsChange: (Boolean) -> Unit,
     onQQMusicChange: (Boolean) -> Unit,
     onEcommerceAppsChange: (Boolean) -> Unit,
@@ -1025,6 +1027,7 @@ internal fun RestartScopeDialogContent(
                 restartAlipay = restartAlipay,
                 restartDouyin = restartDouyin,
                 restartKuaishou = restartKuaishou,
+                restartXiaohongshu = restartXiaohongshu,
                 restartSocialApps = restartSocialApps,
                 restartQQMusic = restartQQMusic,
                 restartEcommerceApps = restartEcommerceApps,
@@ -1046,6 +1049,7 @@ internal fun RestartScopeDialogContent(
                 onAlipayChange = onAlipayChange,
                 onDouyinChange = onDouyinChange,
                 onKuaishouChange = onKuaishouChange,
+                onXiaohongshuChange = onXiaohongshuChange,
                 onSocialAppsChange = onSocialAppsChange,
                 onQQMusicChange = onQQMusicChange,
                 onEcommerceAppsChange = onEcommerceAppsChange,
@@ -1075,6 +1079,7 @@ internal fun RestartScopeDialogContent(
     restartAlipay: Boolean,
     restartDouyin: Boolean,
     restartKuaishou: Boolean,
+    restartXiaohongshu: Boolean,
     restartSocialApps: Boolean,
     restartQQMusic: Boolean,
     restartEcommerceApps: Boolean,
@@ -1096,6 +1101,7 @@ internal fun RestartScopeDialogContent(
     onAlipayChange: (Boolean) -> Unit,
     onDouyinChange: (Boolean) -> Unit,
     onKuaishouChange: (Boolean) -> Unit,
+    onXiaohongshuChange: (Boolean) -> Unit,
     onSocialAppsChange: (Boolean) -> Unit,
     onQQMusicChange: (Boolean) -> Unit,
     onEcommerceAppsChange: (Boolean) -> Unit,
@@ -1219,6 +1225,11 @@ internal fun RestartScopeDialogContent(
         trailingContent = { DeadlinerCheckbox(restartKuaishou, onKuaishouChange, enabled = editable && !restartSystem) },
     )
     SettingItem(
+        "小红书", "",
+        enabled = editable && !restartSystem,
+        trailingContent = { DeadlinerCheckbox(restartXiaohongshu, onXiaohongshuChange, enabled = editable && !restartSystem) },
+    )
+    SettingItem(
         "微信 / QQ",
         "",
         enabled = editable && !restartSystem,
@@ -1310,6 +1321,7 @@ internal fun restartSelectedScope(
     alipay: Boolean = false,
     douyin: Boolean = false,
     kuaishou: Boolean = false,
+    xiaohongshu: Boolean = false,
     socialApps: Boolean = false,
     qqMusic: Boolean = false,
     ecommerceApps: Boolean = false,
@@ -1323,7 +1335,7 @@ internal fun restartSelectedScope(
         val command = when {
             system -> "reboot"
             systemUi || plugin || miLink || xiaomiHealth || music || market || miHome || amap ||
-                xiaomiCommunity || bilibili || piliPlus || spotify || douyin || kuaishou ||
+                xiaomiCommunity || bilibili || piliPlus || spotify || douyin || kuaishou || xiaohongshu ||
                 alipay || nio || socialApps || qqMusic || ecommerceApps ||
                 systemSettings || launcher -> buildList {
                 if (systemUi || plugin) add("killall com.android.systemui")
@@ -1343,6 +1355,7 @@ internal fun restartSelectedScope(
                     add("am force-stop com.smile.gifmaker")
                     add("am force-stop com.kuaishou.nebula")
                 }
+                if (xiaohongshu) add("am force-stop com.xingin.xhs")
                 if (socialApps) {
                     add("am force-stop com.tencent.mm")
                     add("am force-stop com.tencent.mobileqq")

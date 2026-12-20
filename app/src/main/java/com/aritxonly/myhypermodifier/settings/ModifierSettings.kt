@@ -206,6 +206,8 @@ data class ModifierSettings(
         ModuleDefaultValues.KUAISHOU_FLOATING_NAVIGATION_ENABLED,
     val kuaishouLiteFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.KUAISHOU_LITE_FLOATING_NAVIGATION_ENABLED,
+    val xhsFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.XHS_FLOATING_NAVIGATION_ENABLED,
     val wechatFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.WECHAT_FLOATING_NAVIGATION_ENABLED,
     val wechatNavigationBadgesEnabled: Boolean = true,
@@ -431,6 +433,7 @@ object ModifierSettingsPresets {
         douyinLiteFloatingNavigationEnabled = false,
         kuaishouFloatingNavigationEnabled = false,
         kuaishouLiteFloatingNavigationEnabled = false,
+        xhsFloatingNavigationEnabled = false,
         wechatFloatingNavigationEnabled = false,
         wechatNavigationBadgesEnabled = false,
         qqFloatingNavigationEnabled = false,
@@ -681,6 +684,7 @@ object ModifierSettingsStore {
     private const val KEY_KUAISHOU_FLOATING_NAVIGATION = "kuaishou_floating_navigation_enabled"
     private const val KEY_KUAISHOU_LITE_FLOATING_NAVIGATION =
         "kuaishou_lite_floating_navigation_enabled"
+    private const val KEY_XHS_FLOATING_NAVIGATION = "xhs_floating_navigation_enabled"
     private const val KEY_WECHAT_FLOATING_NAVIGATION = "wechat_floating_navigation_enabled"
     private const val KEY_WECHAT_NAVIGATION_BADGES = "wechat_navigation_badges_enabled"
     private const val KEY_QQ_FLOATING_NAVIGATION = "qq_floating_navigation_enabled"
@@ -1056,6 +1060,10 @@ object ModifierSettingsStore {
             kuaishouLiteFloatingNavigationEnabled = prefs.getBoolean(
                 KEY_KUAISHOU_LITE_FLOATING_NAVIGATION,
                 ModuleDefaultValues.KUAISHOU_LITE_FLOATING_NAVIGATION_ENABLED,
+            ),
+            xhsFloatingNavigationEnabled = prefs.getBoolean(
+                KEY_XHS_FLOATING_NAVIGATION,
+                ModuleDefaultValues.XHS_FLOATING_NAVIGATION_ENABLED,
             ),
             wechatFloatingNavigationEnabled = prefs.getBoolean(
                 KEY_WECHAT_FLOATING_NAVIGATION,
@@ -1530,6 +1538,7 @@ object ModifierSettingsStore {
                 KEY_KUAISHOU_LITE_FLOATING_NAVIGATION,
                 value.kuaishouLiteFloatingNavigationEnabled,
             )
+            .putBoolean(KEY_XHS_FLOATING_NAVIGATION, value.xhsFloatingNavigationEnabled)
             .putBoolean(KEY_WECHAT_FLOATING_NAVIGATION, value.wechatFloatingNavigationEnabled)
             .putBoolean(KEY_WECHAT_NAVIGATION_BADGES, value.wechatNavigationBadgesEnabled)
             .putBoolean(KEY_QQ_FLOATING_NAVIGATION, value.qqFloatingNavigationEnabled)
@@ -2031,6 +2040,7 @@ object ModifierSettingsStore {
             KEY_KUAISHOU_LITE_FLOATING_NAVIGATION,
             value.kuaishouLiteFloatingNavigationEnabled,
         )
+        putBoolean(KEY_XHS_FLOATING_NAVIGATION, value.xhsFloatingNavigationEnabled)
         putBoolean(KEY_WECHAT_FLOATING_NAVIGATION, value.wechatFloatingNavigationEnabled)
         putBoolean(KEY_WECHAT_NAVIGATION_BADGES, value.wechatNavigationBadgesEnabled)
         putBoolean(KEY_QQ_FLOATING_NAVIGATION, value.qqFloatingNavigationEnabled)

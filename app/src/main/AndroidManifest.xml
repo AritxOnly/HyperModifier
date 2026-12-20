@@ -25,6 +25,7 @@
         <package android:name="com.ss.android.ugc.aweme.lite" />
         <package android:name="com.smile.gifmaker" />
         <package android:name="com.kuaishou.nebula" />
+        <package android:name="com.xingin.xhs" />
         <package android:name="com.tencent.mm" />
         <package android:name="com.tencent.mobileqq" />
         <package android:name="com.xunmeng.pinduoduo" />
