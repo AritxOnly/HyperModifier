@@ -21,6 +21,7 @@ import java.util.WeakHashMap
 internal object XhsFloatingNavigation {
     internal const val TAB_BAR_CLASS = "com.xingin.xhs.homepage.tabbar.TabBarView"
     internal const val TAB_VIEW_CLASS = "com.xingin.xhs.homepage.tabbar.TabView"
+    private const val PAGER_CLASS = "com.xingin.redview.viewpage.ExploreScrollableViewPager"
     private val LABELS = listOf("首页", "市集", "发布", "消息", "我")
     private val activities = WeakHashMap<Activity, Boolean>()
     // Class metadata only: no Activity/View/Context retained by reflection caches.
@@ -34,6 +35,8 @@ internal object XhsFloatingNavigation {
             bottomBarClassNames = setOf(TAB_BAR_CLASS),
             resolveBottomBar = ::findXhsBottomBar,
             tabClassNames = setOf(TAB_VIEW_CLASS),
+            resolveContentHost = ::findXhsContentHost,
+            removeContentHostBottomMargin = true,
             fallbackLabels = LABELS,
             enabled = {
                 ModuleSettings.moduleHooksEnabled &&
@@ -114,6 +117,24 @@ internal object XhsFloatingNavigation {
     @JvmStatic fun dispose(activity: Activity) {
         delegate.dispose(activity)
         activities.remove(activity)
+    }
+
+    /**
+     * The main page pager keeps a fixed layout_marginBottom equal to the native tab bar height.
+     * Dropping that margin lets the real content extend behind the floating dock; the shared host
+     * adds matching bottom padding to vertical scroll containers so the last item still clears it.
+     */
+    private fun findXhsContentHost(bar: View): View? {
+        fun visit(view: View): View? {
+            if (view.javaClass.name == PAGER_CLASS) return view
+            if (view is ViewGroup) {
+                repeat(view.childCount) { index ->
+                    visit(view.getChildAt(index))?.let { return it }
+                }
+            }
+            return null
+        }
+        return visit(bar.rootView)
     }
 
     private fun findXhsBottomBar(root: View): View? {
