@@ -96,6 +96,7 @@ internal data class NativeViewBottomBarTarget(
     val trimNativeIconTransparentPadding: Boolean = false,
     val resolveTabViews: ((View) -> List<View>)? = null,
     val resolveTabLabel: ((View, Int) -> String?)? = null,
+    val resolveUnreadLabel: ((View, String) -> String?)? = null,
     val resolveTabBadge: ((View) -> Boolean)? = null,
     val resolveTabIcons: ((View, Boolean) -> NativeTabIconPair?)? = null,
     val resolveContentHost: ((View) -> View?)? = null,
@@ -369,6 +370,7 @@ internal class NativeViewBottomBarNavigation(
 private data class NativeViewTabState(
     val nativeIndex: Int,
     val label: String,
+    val unreadLabel: String?,
     val badge: Boolean,
     val icons: NativeTabIconPair?,
 )
@@ -855,10 +857,13 @@ private class NativeViewBottomBarHost private constructor(
         } else {
             rawIcons
         }
+        val unreadLabel = target.resolveUnreadLabel?.invoke(this, resolvedLabel)
         return NativeViewTabState(
             nativeIndex = index,
             label = resolvedLabel,
-            badge = target.showBadges() && (target.resolveTabBadge?.invoke(this) ?: hasVisibleBadge(icon)),
+            unreadLabel = unreadLabel,
+            badge = unreadLabel == null && target.showBadges() &&
+                (target.resolveTabBadge?.invoke(this) ?: hasVisibleBadge(icon)),
             icons = icons,
         )
     }
@@ -1180,7 +1185,7 @@ private fun NativeViewBottomBarContent(
         } ?: rememberVectorPainter(target.fallbackIcon(tab.label, tab.nativeIndex))
         MiuixFloatingTabItem(
             key = tab.nativeIndex.toString(),
-            label = target.displayTabLabel(tab.label, tab.nativeIndex),
+            label = tab.unreadLabel ?: target.displayTabLabel(tab.label, tab.nativeIndex),
             selectedIcon = selectedPainter,
             unselectedIcon = unselectedPainter,
             preserveOriginalIconColors = nativeIcons != null && !monochrome,

@@ -48,6 +48,7 @@ internal object XhsFloatingNavigation {
             fallbackIcon = { label, _ -> xhsFallbackIcon(label) },
             resolveTabViews = ::resolveXhsTabs,
             resolveTabLabel = { tab, index -> xhsTabLabel(tab) ?: LABELS.getOrNull(index) },
+            resolveUnreadLabel = ::xhsUnreadLabel,
             resolveSelectedIndex = { _, tabs ->
                 tabs.indexOfFirst(::isXhsTabSelected).takeIf { it >= 0 }
             },
@@ -199,10 +200,15 @@ internal object XhsFloatingNavigation {
 
     private fun xhsTabLabel(tab: View): String? {
         if (tab.javaClass.name != TAB_VIEW_CLASS) return "发布"
+        return nativeTitle(tab)
+    }
+
+    internal fun nativeTitle(tab: View): String? {
         fun search(view: View): String? {
-            if (view is TextView && view.visibility == View.VISIBLE) {
+            if (view.visibility != View.VISIBLE) return null
+            if (view is TextView) {
                 val text = view.text?.toString()?.trim().orEmpty()
-                if (text.isNotEmpty()) return text
+                if (text.isNotEmpty() && text != "•" && !isCount(text)) return text
             }
             if (view is ViewGroup) {
                 repeat(view.childCount) { index ->
@@ -212,6 +218,31 @@ internal object XhsFloatingNavigation {
             return null
         }
         return search(tab)
+    }
+
+    private fun isCount(text: String): Boolean {
+        val end = if (text.endsWith('+')) text.length - 1 else text.length
+        return end > 0 && (0 until end).all { text[it] in '0'..'9' }
+    }
+
+    private const val BADGE_TEXT_CLASS = "com.xingin.xhstheme.view.texttoken.view.TextTokenCustomView"
+
+    internal fun xhsUnreadLabel(tab: View, label: String): String? {
+        if (label != "消息" && label != "Messages") return null
+        // 9.59.3: TabView.W3 writes the count, T3 hides only its parent.
+        // The tab contentDescription can still contain the previous count after T3.
+        fun find(view: View): String? {
+            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return null
+            if (view is TextView && view.javaClass.name == BADGE_TEXT_CLASS) {
+                val text = view.text.toString()
+                if (isCount(text) && text.first() != '0') return text
+            }
+            if (view is ViewGroup) {
+                repeat(view.childCount) { find(view.getChildAt(it))?.let { count -> return count } }
+            }
+            return null
+        }
+        return find(tab)
     }
 
     private fun isXhsTabSelected(tab: View): Boolean {
@@ -236,7 +267,7 @@ private class TabBarAccess(
 
 private fun xhsFallbackIcon(label: String): ImageVector = when {
     label.contains("发布") -> MiuixIcons.Add
-    label.contains("消息") -> MiuixIcons.Messages
+    label.contains("消息") || label == "Messages" -> MiuixIcons.Messages
     label.contains("我") -> MiuixIcons.ContactsCircle
     label.contains("市集") || label.contains("购物") || label.contains("商城") -> MiuixIcons.All
     else -> MiuixIcons.Home
