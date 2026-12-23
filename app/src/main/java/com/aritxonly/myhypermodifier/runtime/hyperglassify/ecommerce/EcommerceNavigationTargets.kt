@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TabHost
@@ -247,11 +251,14 @@ internal object EcommerceNavigationTargets {
                 )
                 if (spec.packageName == "com.taobao.taobao") {
                     val label = taobaoTabLabel(tabs, index)
+                    val dark = baseDark == true || isTaobaoDarkTab(activity, bar, tabs, index)
                     taobaoContentMarginState(activity).apply {
                         recordBar(bar)
                         onCartTab = isTaobaoCartTabLabel(label)
+                        darkMode = dark
+                        darkSurfaceColor = resolveTaobaoDarkSurfaceColor(bar)
                     }
-                    baseDark == true || isTaobaoDarkTab(activity, bar, tabs, index)
+                    dark
                 } else {
                     baseDark
                 }
@@ -869,21 +876,52 @@ internal fun isDarkColor(color: Int): Boolean {
     return luma < 128f
 }
 
+private const val TAOBAO_DARK_SURFACE_FALLBACK = 0xFF111111.toInt()
+
+internal fun extractSolidColor(drawable: Drawable?, depth: Int = 0): Int? {
+    if (drawable == null || depth > 4) return null
+    return when (drawable) {
+        is ColorDrawable -> drawable.color
+        is GradientDrawable -> drawable.color?.defaultColor
+        is DrawableWrapper -> extractSolidColor(drawable.drawable, depth + 1)
+        is LayerDrawable -> {
+            for (index in drawable.numberOfLayers - 1 downTo 0) {
+                val color = extractSolidColor(drawable.getDrawable(index), depth + 1)
+                if (color != null && Color.alpha(color) >= 128) return color
+            }
+            null
+        }
+        else -> null
+    }
+}
+
+internal fun resolveTaobaoNativeBarBackgroundColor(bar: View): Int? {
+    val tabHost = bar.findTabHostAncestor()
+    val backgroundId = taobaoResourceId(bar, "uik_navigation_tab_background")
+    if (backgroundId != 0 && backgroundId != View.NO_ID) {
+        val bgView: View? = tabHost?.findViewById<View>(backgroundId)
+            ?: bar.rootView.findViewById(backgroundId)
+        extractSolidColor(bgView?.background)?.let { return it }
+    }
+    extractSolidColor(bar.background)?.let { return it }
+    return extractSolidColor(tabHost?.background)
+}
+
+internal fun resolveTaobaoDarkSurfaceColor(bar: View): Int =
+    resolveTaobaoNativeBarBackgroundColor(bar)?.takeIf(::isDarkColor)
+        ?: TAOBAO_DARK_SURFACE_FALLBACK
+
 internal fun isTaobaoDarkTab(
     activity: Activity,
     bar: View,
     tabs: List<View>,
     index: Int,
 ): Boolean {
-    val tabHost = bar.findTabHostAncestor()
-    val backgroundId = taobaoResourceId(bar, "uik_navigation_tab_background")
-    if (backgroundId != 0 && backgroundId != View.NO_ID) {
-        val bgView: View? = tabHost?.findViewById<View>(backgroundId)
-            ?: bar.rootView.findViewById(backgroundId)
-        val drawable = bgView?.background
-        if (drawable is ColorDrawable && isDarkColor(drawable.color)) {
-            return true
-        }
+    val barColor = resolveTaobaoNativeBarBackgroundColor(bar)
+    if (barColor != null) {
+        if (isDarkColor(barColor)) return true
+    } else if (hasLightUnselectedTabText(tabs, index)) {
+        return true
     }
     if (isTaobaoVideoTabLabel(taobaoTabLabel(tabs, index))) {
         val lightStatus = runCatching {
@@ -893,6 +931,23 @@ internal fun isTaobaoDarkTab(
         if (!lightStatus) return true
     }
     return false
+}
+
+private fun hasLightUnselectedTabText(tabs: List<View>, selectedIndex: Int): Boolean {
+    var sampled = 0
+    var light = 0
+    for (i in tabs.indices) {
+        if (i == selectedIndex) continue
+        val textView = tabs[i].findAllTextViews()
+            .firstOrNull { it.visibility == View.VISIBLE && !it.text.isNullOrBlank() }
+            ?: continue
+        val color = textView.currentTextColor
+        if (Color.alpha(color) < 128) continue
+        sampled++
+        val luma = 0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)
+        if (luma >= 160f) light++
+    }
+    return sampled > 0 && light * 2 >= sampled
 }
 
 private tailrec fun Context?.findHostActivity(): Activity? = when (this) {
@@ -940,8 +995,14 @@ internal class TaobaoContentMarginController {
     private var barRef: WeakReference<View>? = null
     private var contentHostRef: WeakReference<View>? = null
     private var originalBottomMargin: Int? = null
+    private var surfaceHostRef: WeakReference<View>? = null
+    private var originalSurfaceBackground: Drawable? = null
+    private var surfaceBackgroundSaved: Boolean = false
+    private var appliedSurfaceColor: Int? = null
     var onCartTab: Boolean = false
     var replacing: Boolean = false
+    var darkMode: Boolean = false
+    var darkSurfaceColor: Int = TAOBAO_DARK_SURFACE_FALLBACK
     var dockClearancePx: Int = 0
 
     fun bind(bar: View, contentHost: View) {
@@ -981,9 +1042,11 @@ internal class TaobaoContentMarginController {
             params.bottomMargin = desired
             host.layoutParams = params
         }
+        syncSurfaceBackground(host, replacing && darkMode)
     }
 
     fun restore() {
+        restoreSurfaceBackground()
         val host = contentHostRef?.get()
         val original = originalBottomMargin
         if (host != null && original != null) {
@@ -996,6 +1059,36 @@ internal class TaobaoContentMarginController {
         originalBottomMargin = null
         contentHostRef = null
         barRef = null
+    }
+
+    private fun syncSurfaceBackground(contentHost: View, useDarkSurface: Boolean) {
+        val surfaceHost = contentHost.parent as? View ?: return
+        if (!useDarkSurface) {
+            restoreSurfaceBackground()
+            return
+        }
+        if (surfaceHostRef?.get() !== surfaceHost) {
+            restoreSurfaceBackground()
+            surfaceHostRef = WeakReference(surfaceHost)
+            originalSurfaceBackground = surfaceHost.background
+            surfaceBackgroundSaved = true
+            appliedSurfaceColor = null
+        }
+        val color = darkSurfaceColor
+        if (appliedSurfaceColor != color) {
+            surfaceHost.setBackgroundColor(color)
+            appliedSurfaceColor = color
+        }
+    }
+
+    private fun restoreSurfaceBackground() {
+        if (surfaceBackgroundSaved) {
+            surfaceHostRef?.get()?.background = originalSurfaceBackground
+        }
+        surfaceBackgroundSaved = false
+        originalSurfaceBackground = null
+        appliedSurfaceColor = null
+        surfaceHostRef = null
     }
 
     private fun resolveContentHost(decor: View): View? {

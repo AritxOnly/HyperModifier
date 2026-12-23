@@ -29,18 +29,38 @@ final class XhsHooks {
     static void install(XposedModule module, ClassLoader loader, String packageName) {
         if (!INSTALLED.compareAndSet(false, true)) return;
         try {
-            Class<?> activityClass = Class.forName(ACTIVITY_CLASS, false, loader);
-            installLifecycle(module, activityClass, packageName);
+            Class<?> activityClass = resolveActivityClass(loader);
+            boolean genericFallback = activityClass == Activity.class;
+            installLifecycle(module, activityClass, genericFallback, packageName);
             module.log(Log.INFO, "MyHyperModifier",
-                    "Xiaohongshu navigation hooks installed for " + packageName);
+                    "Xiaohongshu navigation hooks installed for " + packageName
+                            + (genericFallback ? " (Activity fallback)" : ""));
         } catch (Throwable error) {
             INSTALLED.set(false);
             HookDiagnostics.failure(packageName, "小红书柔光底栏", error);
         }
     }
 
+    private static Class<?> resolveActivityClass(ClassLoader loader) {
+        try {
+            return Class.forName(ACTIVITY_CLASS, false, loader);
+        } catch (ClassNotFoundException ignored) {
+            return Activity.class;
+        }
+    }
+
+    private static Activity targetActivity(Object self, Class<?> type, boolean genericFallback) {
+        if (!type.isInstance(self)) return null;
+        Activity activity = (Activity) self;
+        if (genericFallback && !XhsFloatingNavigation.isCandidateActivity(activity)) return null;
+        return activity;
+    }
+
     private static void installLifecycle(
-            XposedModule module, Class<?> type, String packageName) throws NoSuchMethodException {
+            XposedModule module,
+            Class<?> type,
+            boolean genericFallback,
+            String packageName) throws NoSuchMethodException {
         Method onCreate = findMethod(type, "onCreate", Bundle.class);
         Method onResume = findMethod(type, "onResume");
         Method onPause = findMethod(type, "onPause");
@@ -53,8 +73,7 @@ final class XhsHooks {
                 .setId(unique(stem + "-create"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
-                    Activity activity = type.isInstance(chain.getThisObject())
-                            ? (Activity) chain.getThisObject() : null;
+                    Activity activity = targetActivity(chain.getThisObject(), type, genericFallback);
                     if (activity != null) XhsFloatingNavigation.prepare(activity);
                     Object result = chain.proceed();
                     if (activity != null) XhsFloatingNavigation.attach(activity);
@@ -65,8 +84,7 @@ final class XhsHooks {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     Object result = chain.proceed();
-                    Activity activity = type.isInstance(chain.getThisObject())
-                            ? (Activity) chain.getThisObject() : null;
+                    Activity activity = targetActivity(chain.getThisObject(), type, genericFallback);
                     if (activity != null) XhsFloatingNavigation.attach(activity);
                     return result;
                 });
@@ -74,9 +92,9 @@ final class XhsHooks {
                 .setId(unique(stem + "-pause"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
-                    if (type.isInstance(chain.getThisObject())) {
-                        XhsFloatingNavigation.setForeground(
-                                (Activity) chain.getThisObject(), false);
+                    Activity activity = targetActivity(chain.getThisObject(), type, genericFallback);
+                    if (activity != null) {
+                        XhsFloatingNavigation.setForeground(activity, false);
                     }
                     return chain.proceed();
                 });
@@ -84,8 +102,9 @@ final class XhsHooks {
                 .setId(unique(stem + "-destroy"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
-                    if (type.isInstance(chain.getThisObject())) {
-                        XhsFloatingNavigation.dispose((Activity) chain.getThisObject());
+                    Activity activity = targetActivity(chain.getThisObject(), type, genericFallback);
+                    if (activity != null) {
+                        XhsFloatingNavigation.dispose(activity);
                     }
                     return chain.proceed();
                 });
@@ -94,8 +113,8 @@ final class XhsHooks {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     Object result = chain.proceed();
-                    if (type.isInstance(chain.getThisObject())) {
-                        Activity activity = (Activity) chain.getThisObject();
+                    Activity activity = targetActivity(chain.getThisObject(), type, genericFallback);
+                    if (activity != null) {
                         XhsFloatingNavigation.attach(activity);
                         XhsFloatingNavigation.refresh(activity);
                     }
@@ -106,9 +125,11 @@ final class XhsHooks {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     Object result = chain.proceed();
-                    if (type.isInstance(chain.getThisObject())) {
-                        Activity activity = (Activity) chain.getThisObject();
-                        XhsFloatingNavigation.attach(activity);
+                    Activity activity = targetActivity(chain.getThisObject(), type, genericFallback);
+                    if (activity != null) {
+                        if (!XhsFloatingNavigation.hasHost(activity)) {
+                            XhsFloatingNavigation.attach(activity);
+                        }
                         if (chain.getArg(0) instanceof MotionEvent) {
                             XhsFloatingNavigation.onTouchEvent(
                                     activity, (MotionEvent) chain.getArg(0));

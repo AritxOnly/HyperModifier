@@ -222,10 +222,19 @@ internal class NativeViewBottomBarNavigation(
     private val hosts = WeakHashMap<Activity, WeakReference<NativeViewBottomBarHost>>()
     private val pendingAttachments = WeakHashMap<Activity, Runnable>()
     private val startupSuppressors = WeakHashMap<Activity, EarlyBottomBarSuppressor>()
+    private val failedAttachDeadlines = WeakHashMap<Activity, Long>()
+
+    private fun isInFailureCooldown(activity: Activity): Boolean {
+        val deadline = failedAttachDeadlines[activity] ?: return false
+        if (SystemClock.uptimeMillis() < deadline) return true
+        failedAttachDeadlines.remove(activity)
+        return false
+    }
 
     fun prepare(activity: Activity) {
         if (activity.isFinishing || activity.isDestroyed || hosts[activity]?.get() != null ||
-            pendingAttachments.containsKey(activity) || startupSuppressors.containsKey(activity)
+            pendingAttachments.containsKey(activity) || startupSuppressors.containsKey(activity) ||
+            isInFailureCooldown(activity)
         ) return
 
         ModuleSettings.ensureLoaded()
@@ -245,7 +254,8 @@ internal class NativeViewBottomBarNavigation(
 
     fun attach(activity: Activity, preferredBar: View? = null) {
         if (activity.isFinishing || activity.isDestroyed ||
-            pendingAttachments.containsKey(activity)
+            pendingAttachments.containsKey(activity) ||
+            isInFailureCooldown(activity)
         ) return
         val existing = hosts[activity]?.get()
         if (existing?.shouldKeepBinding(activity.window.decorView, preferredBar) == true) return
@@ -284,9 +294,19 @@ internal class NativeViewBottomBarNavigation(
                 return@Runnable
             }
             suppressor.restore()
-            val host = NativeViewBottomBarHost.create(activity, target, preferredBar) {
+            val createResult = NativeViewBottomBarHost.create(activity, target, preferredBar) {
                 attach(activity)
             }
+            if (createResult is HostCreateResult.Failed) {
+                pendingAttachments.remove(activity)
+                startupSuppressors.remove(activity)?.restore()
+                failedAttachDeadlines[activity] =
+                    SystemClock.uptimeMillis() + FAILED_ATTACH_COOLDOWN_MS
+                val errorName = createResult.error.javaClass.simpleName
+                target.onAttachDiagnostic("navigation host failed: $errorName")
+                return@Runnable
+            }
+            val host = (createResult as? HostCreateResult.Created)?.host
             val elapsed = SystemClock.uptimeMillis() - startedAt
             if (host == null && elapsed < target.lateAttachWindowMs) {
                 if (!reportedLateAttach && elapsed >= VIEW_WAIT_TIMEOUT_MS) {
@@ -312,6 +332,7 @@ internal class NativeViewBottomBarNavigation(
                 )
                 Log.w(TAG, "${target.logName} ${target.testedVersion} bottom bar was not found")
             } else {
+                failedAttachDeadlines.remove(activity)
                 target.onAttachDiagnostic("floating navigation attached")
                 hosts[activity] = WeakReference(host)
                 Log.i(TAG, "Attached ${target.logName} ${target.testedVersion} soft-glass navigation")
@@ -324,6 +345,7 @@ internal class NativeViewBottomBarNavigation(
     fun dispose(activity: Activity) {
         pendingAttachments.remove(activity)?.let(activity.window.decorView::removeCallbacks)
         startupSuppressors.remove(activity)?.restore()
+        failedAttachDeadlines.remove(activity)
         hosts.remove(activity)?.get()?.dispose()
     }
 
@@ -368,8 +390,15 @@ internal class NativeViewBottomBarNavigation(
         const val VIEW_RETRY_MS = 16L
         const val VIEW_WAIT_TIMEOUT_MS = 8_000L
         const val LATE_VIEW_RETRY_MS = 750L
+        const val FAILED_ATTACH_COOLDOWN_MS = 60_000L
         const val TAG = "MyHyperModifier"
     }
+}
+
+private sealed interface HostCreateResult {
+    data class Created(val host: NativeViewBottomBarHost) : HostCreateResult
+    data object Waiting : HostCreateResult
+    data class Failed(val error: Throwable) : HostCreateResult
 }
 
 private data class NativeViewTabState(
@@ -594,43 +623,48 @@ private class NativeViewBottomBarHost private constructor(
                 )
             }
         }
-        if (target.inTreeOverlay) {
-            overlayParent.addView(overlayView, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM,
-            ))
-        } else {
-            val params = WindowManager.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT,
-            ).apply {
-                gravity = Gravity.BOTTOM
-                token = activity.window.decorView.windowToken
-                title = "MyHyperModifier ${target.logName} navigation"
-                setFitInsetsTypes(0)
+        try {
+            if (target.inTreeOverlay) {
+                overlayParent.addView(overlayView, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM,
+                ))
+            } else {
+                val params = WindowManager.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    gravity = Gravity.BOTTOM
+                    token = activity.window.decorView.windowToken
+                    title = "MyHyperModifier ${target.logName} navigation"
+                    setFitInsetsTypes(0)
+                }
+                windowManager.addView(overlayView, params)
+                composeWindowAttached = true
+                visibility.onAttached()
             }
-            windowManager.addView(overlayView, params)
-            composeWindowAttached = true
-            visibility.onAttached()
-        }
-        syncNativeState()
-        if (!target.refreshContentPaddingEverySync) contentHost?.addOnLayoutChangeListener(contentLayoutListener)
-        nativeBottomBar.addOnAttachStateChangeListener(nativeBottomBarAttachment)
-        overlayView.addOnLayoutChangeListener(composeLayoutListener)
-        overlayParent.viewTreeObserver.addOnPreDrawListener(preDrawListener)
-        sampler?.let { legacySampler -> composeView.post { legacySampler.requestCaptureBurst(900L) } }
-        if (target.removeContentHostBottomMargin) {
-            val params = contentHost?.layoutParams as? ViewGroup.MarginLayoutParams
-            if (params != null && params.bottomMargin != 0) {
-                params.bottomMargin = 0
-                contentHost.layoutParams = params
-                contentHostBottomMarginRemoved = true
+            syncNativeState()
+            if (!target.refreshContentPaddingEverySync) contentHost?.addOnLayoutChangeListener(contentLayoutListener)
+            nativeBottomBar.addOnAttachStateChangeListener(nativeBottomBarAttachment)
+            overlayView.addOnLayoutChangeListener(composeLayoutListener)
+            overlayParent.viewTreeObserver.addOnPreDrawListener(preDrawListener)
+            sampler?.let { legacySampler -> composeView.post { legacySampler.requestCaptureBurst(900L) } }
+            if (target.removeContentHostBottomMargin) {
+                val params = contentHost?.layoutParams as? ViewGroup.MarginLayoutParams
+                if (params != null && params.bottomMargin != 0) {
+                    params.bottomMargin = 0
+                    contentHost.layoutParams = params
+                    contentHostBottomMarginRemoved = true
+                }
             }
+        } catch (error: Throwable) {
+            dispose()
+            throw error
         }
     }
 
@@ -911,7 +945,7 @@ private class NativeViewBottomBarHost private constructor(
                 replacingNativeChrome = true
                 if (target.manageWindowImmersion) windowImmersion.apply(overlayView)
             }
-            if (target.manageWindowImmersion) windowImmersion.ensureApplied()
+            if (target.manageWindowImmersion) windowImmersion.ensureApplied(state.darkTheme)
             target.onChromeReplacement(activity, true)
             ensureContentReservationRemoved()
             target.resolveContentBottomReservations?.invoke(overlayParent)?.let { reservations ->
@@ -1094,16 +1128,17 @@ private class NativeViewBottomBarHost private constructor(
             target: NativeViewBottomBarTarget,
             preferredBar: View?,
             onInvalid: () -> Unit,
-        ): NativeViewBottomBarHost? =
-            runCatching {
-                val overlayParent = activity.window.decorView as? ViewGroup ?: return null
+        ): HostCreateResult =
+            try {
+                val overlayParent = activity.window.decorView as? ViewGroup
+                    ?: return HostCreateResult.Waiting
                 val bar = (preferredBar?.takeIf {
                     it.isAttachedToWindow && it.rootView === overlayParent
                 } ?: target.resolveBottomBar?.invoke(overlayParent)
                     ?: overlayParent.findDescendantByClassNames(target.bottomBarClassNames))
                     ?.takeIf {
                         it.isVisibleWithin(overlayParent) && target.nativeBarVisible(it)
-                    } ?: return null
+                    } ?: return HostCreateResult.Waiting
                 val contentHost = target.resolveContentHost?.invoke(bar)
                     ?: (target.contentHostMethodName?.let(activity::invokeNoArg) as? View)
                     ?: target.contentHostResourceName?.let { name ->
@@ -1116,18 +1151,21 @@ private class NativeViewBottomBarHost private constructor(
                     }
                     target.resolveReservationViews?.invoke(activity, bar)?.let(::addAll)
                 }.distinct()
-                NativeViewBottomBarHost(
-                    activity,
-                    overlayParent,
-                    bar,
-                    target,
-                    contentHost,
-                    reservationViews,
-                    onInvalid,
+                HostCreateResult.Created(
+                    NativeViewBottomBarHost(
+                        activity,
+                        overlayParent,
+                        bar,
+                        target,
+                        contentHost,
+                        reservationViews,
+                        onInvalid,
+                    ),
                 )
-            }.onFailure {
-                Log.e("MyHyperModifier", "Could not attach ${target.logName} navigation", it)
-            }.getOrNull()
+            } catch (error: Throwable) {
+                Log.e("MyHyperModifier", "Could not attach ${target.logName} navigation", error)
+                HostCreateResult.Failed(error)
+            }
     }
 }
 

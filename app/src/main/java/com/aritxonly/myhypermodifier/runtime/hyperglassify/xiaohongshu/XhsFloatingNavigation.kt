@@ -17,19 +17,20 @@ import top.yukonga.miuix.kmp.icon.extended.Messages
 import java.lang.reflect.Method
 import java.util.WeakHashMap
 
-/** Xiaohongshu 9.59.3: TabBarView owns four TabViews plus the centre publish entry. */
+/** Xiaohongshu 9.59.3–9.60.1+: TabBarView owns four TabViews plus the centre publish entry. */
 internal object XhsFloatingNavigation {
     internal const val TAB_BAR_CLASS = "com.xingin.xhs.homepage.tabbar.TabBarView"
     internal const val TAB_VIEW_CLASS = "com.xingin.xhs.homepage.tabbar.TabView"
     private const val PAGER_CLASS = "com.xingin.redview.viewpage.ExploreScrollableViewPager"
     private val LABELS = listOf("首页", "市集", "发布", "消息", "我")
+    private val SEMANTIC_LABELS = listOf("首页", "市集", "购物", "消息", "我", "Home", "Shop", "Messages", "Me")
     private val activities = WeakHashMap<Activity, Boolean>()
     // Class metadata only: no Activity/View/Context retained by reflection caches.
     private val accessors = HashMap<Class<*>, TabBarAccess>()
     private val delegate = NativeViewBottomBarNavigation(
         NativeViewBottomBarTarget(
             logName = "Xiaohongshu",
-            testedVersion = "9.59.3",
+            testedVersion = "9.60.1",
             bottomEdgeMask = false,
             showNavigationShadowInLight = true,
             bottomBarClassNames = setOf(TAB_BAR_CLASS),
@@ -52,7 +53,7 @@ internal object XhsFloatingNavigation {
             resolveSelectedIndex = { _, tabs ->
                 tabs.indexOfFirst(::isXhsTabSelected).takeIf { it >= 0 }
             },
-            isDetachedAction = { tab, _ -> tab.javaClass.name != TAB_VIEW_CLASS },
+            isDetachedAction = { tab, _ -> isXhsPublishAction(tab) },
             onNativeTabClick = { tab -> tab.performClick() },
             resolveDarkTheme = { _, _, _, _ ->
                 HostThemePolicy.darkFromUiMode(Resources.getSystem().configuration.uiMode)
@@ -118,6 +119,12 @@ internal object XhsFloatingNavigation {
     @JvmStatic fun refresh(activity: Activity) = delegate.refresh(activity)
     @JvmStatic fun onTouchEvent(activity: Activity, event: MotionEvent) =
         delegate.onTouchEvent(activity, event)
+    @JvmStatic fun hasHost(activity: Activity): Boolean = delegate.hasHost(activity)
+    @JvmStatic fun isCandidateActivity(activity: Activity): Boolean {
+        val name = activity.javaClass.name
+        return name.startsWith("com.xingin.xhs.") &&
+            (name.contains("IndexActivity") || name.contains("MainActivity"))
+    }
     @JvmStatic fun dispose(activity: Activity) {
         delegate.dispose(activity)
         activities.remove(activity)
@@ -128,27 +135,66 @@ internal object XhsFloatingNavigation {
      * Dropping that margin lets the real content extend behind the floating dock; the shared host
      * adds matching bottom padding to vertical scroll containers so the last item still clears it.
      */
-    private fun findXhsContentHost(bar: View): View? {
-        fun visit(view: View): View? {
-            if (view.javaClass.name == PAGER_CLASS) return view
+    internal fun findXhsContentHost(bar: View): View? {
+        fun visitExact(view: View): View? {
+            if (view.hasClassNamed(PAGER_CLASS)) return view
             if (view is ViewGroup) {
                 repeat(view.childCount) { index ->
-                    visit(view.getChildAt(index))?.let { return it }
+                    visitExact(view.getChildAt(index))?.let { return it }
                 }
             }
             return null
         }
-        return visit(bar.rootView)
+        val root = bar.rootView
+        visitExact(root)?.let { return it }
+        // Fallback for renamed pager classes: check siblings of bar for a ViewPager/margin host.
+        val parent = bar.parent as? ViewGroup ?: return null
+        var marginFallback: View? = null
+        repeat(parent.childCount) { index ->
+            val sibling = parent.getChildAt(index)
+            if (sibling === bar || sibling.visibility != View.VISIBLE) return@repeat
+            if (sibling.isPagerLike()) return sibling
+            val margin = (sibling.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+            if (margin > 0 && marginFallback == null) marginFallback = sibling
+        }
+        return marginFallback
     }
 
-    private fun findXhsBottomBar(root: View): View? {
-        if (root.javaClass.name == TAB_BAR_CLASS) return root
-        if (root is ViewGroup) {
-            repeat(root.childCount) { index ->
-                findXhsBottomBar(root.getChildAt(index))?.let { return it }
+    internal fun findXhsBottomBar(root: View): View? {
+        fun visitExact(view: View): View? {
+            if (view.hasClassNamed(TAB_BAR_CLASS)) return view
+            if (view is ViewGroup) {
+                repeat(view.childCount) { index ->
+                    visitExact(view.getChildAt(index))?.let { return it }
+                }
+            }
+            return null
+        }
+        visitExact(root)?.let { return it }
+
+        val candidates = ArrayList<View>(2)
+        fun visitNamed(view: View) {
+            if (view.isXinginTabBarType()) {
+                candidates += view
+                return
+            }
+            if (view is ViewGroup) {
+                repeat(view.childCount) { index -> visitNamed(view.getChildAt(index)) }
             }
         }
-        return null
+        visitNamed(root)
+        candidates.maxByOrNull { candidate ->
+            val location = IntArray(2)
+            candidate.getLocationOnScreen(location)
+            location[1] + candidate.height
+        }?.let { return it }
+
+        // Semantic fallback if Xiaohongshu renames or replaces TabBarView in a future release.
+        return root.findBestBottomBar(
+            exactClassNames = emptySet(),
+            labels = SEMANTIC_LABELS,
+            allowGeometricFallback = false,
+        )
     }
 
     private fun access(type: Class<*>): TabBarAccess = accessors.getOrPut(type) {
@@ -161,8 +207,17 @@ internal object XhsFloatingNavigation {
         )
     }
 
-    private fun declared(type: Class<*>, name: String): Method? =
-        runCatching { type.getDeclaredMethod(name).apply { isAccessible = true } }.getOrNull()
+    private fun declared(type: Class<*>, name: String): Method? {
+        var current: Class<*>? = type
+        while (current != null && current != Any::class.java) {
+            val found = runCatching {
+                current.getDeclaredMethod(name).apply { isAccessible = true }
+            }.getOrNull()
+            if (found != null) return found
+            current = current.superclass
+        }
+        return null
+    }
 
     private fun read(method: Method?, target: View): View? = try {
         method?.invoke(target) as? View
@@ -171,35 +226,91 @@ internal object XhsFloatingNavigation {
     }
 
     /** Visual order: home, store, publish action, message, me. */
-    private fun resolveXhsTabs(bar: View): List<View> {
+    internal fun resolveXhsTabs(bar: View): List<View> {
         val target = access(bar.javaClass)
         val normal = listOfNotNull(
             read(target.home, bar),
             read(target.store, bar),
             read(target.message, bar),
             read(target.me, bar),
-        )
-        val action = read(target.post, bar)
+        ).filter { it.visibility != View.GONE }
+        val action = read(target.post, bar)?.takeIf { it.visibility != View.GONE }
         if (normal.size >= 2) {
             return if (action == null) normal else normal.take(2) + action + normal.drop(2)
         }
-        // Fallback: class-name scan if the lazy getters are unavailable.
-        val collected = ArrayList<View>(5)
-        fun visit(view: View) {
-            if (view !== bar && view.javaClass.name == TAB_VIEW_CLASS) {
-                collected.add(view)
+
+        // Fallback 1: TabView hierarchy/simple-name scan + untitled center publish button.
+        val tabViews = ArrayList<View>(5)
+        fun visitTabViews(view: View) {
+            if (view !== bar && view.visibility != View.GONE && view.isXhsTabView()) {
+                tabViews.add(view)
                 return
             }
             (view as? ViewGroup)?.let { group ->
-                repeat(group.childCount) { visit(group.getChildAt(it)) }
+                repeat(group.childCount) { visitTabViews(group.getChildAt(it)) }
             }
         }
-        visit(bar)
-        return collected.sortedBy { it.left }
+        visitTabViews(bar)
+        val resolvedTabs = if (tabViews.size >= 2) {
+            tabViews.sortedBy { it.left }
+        } else {
+            // Fallback 2: semantic/clickable direct children when TabView itself is renamed.
+            bar.matchingTabViews(SEMANTIC_LABELS, 5).takeIf { it.size >= 2 }
+                ?: (bar as? ViewGroup)?.let { group ->
+                    buildList {
+                        repeat(group.childCount) { index ->
+                            val child = group.getChildAt(index)
+                            if (child.visibility == View.VISIBLE &&
+                                (child.isClickable || nativeTitle(child) != null)
+                            ) {
+                                add(child)
+                            }
+                        }
+                    }.sortedBy { it.left }
+                }.orEmpty()
+        }
+        if (resolvedTabs.size < 2) return resolvedTabs
+        if (resolvedTabs.any(::isXhsPublishAction)) return resolvedTabs
+        val publishCandidate = findCenterPublishCandidate(bar, resolvedTabs) ?: return resolvedTabs
+        val insertAt = resolvedTabs.indexOfFirst { it.left > publishCandidate.left }
+            .takeIf { it >= 0 } ?: (resolvedTabs.size / 2)
+        return buildList(resolvedTabs.size + 1) {
+            addAll(resolvedTabs.subList(0, insertAt))
+            add(publishCandidate)
+            addAll(resolvedTabs.subList(insertAt, resolvedTabs.size))
+        }
+    }
+
+    private fun findCenterPublishCandidate(bar: View, tabs: List<View>): View? {
+        val group = bar as? ViewGroup ?: return null
+        val minLeft = tabs.first().left
+        val maxRight = tabs.last().right
+        var best: View? = null
+        var bestDistance = Int.MAX_VALUE
+        val barCenter = (minLeft + maxRight) / 2
+        repeat(group.childCount) { index ->
+            val child = group.getChildAt(index)
+            if (child.visibility != View.VISIBLE || tabs.any { it === child }) return@repeat
+            if (child.isXhsTabView() || nativeTitle(child) != null) return@repeat
+            if (child.width <= 0 || child.height <= 0) return@repeat
+            val center = (child.left + child.right) / 2
+            if (center <= minLeft || center >= maxRight) return@repeat
+            val distance = kotlin.math.abs(center - barCenter)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = child
+            }
+        }
+        return best
+    }
+
+    internal fun isXhsPublishAction(tab: View): Boolean {
+        if (tab.isXhsTabView()) return false
+        return nativeTitle(tab) == null
     }
 
     private fun xhsTabLabel(tab: View): String? {
-        if (tab.javaClass.name != TAB_VIEW_CLASS) return "发布"
+        if (isXhsPublishAction(tab)) return "发布"
         return nativeTitle(tab)
     }
 
@@ -229,24 +340,27 @@ internal object XhsFloatingNavigation {
 
     internal fun xhsUnreadLabel(tab: View, label: String): String? {
         if (label != "消息" && label != "Messages") return null
-        // 9.59.3: TabView.W3 writes the count, T3 hides only its parent.
-        // The tab contentDescription can still contain the previous count after T3.
-        fun find(view: View): String? {
+        // 9.59.3–9.60.1: TabView writes the count into TextTokenCustomView and hides only its
+        // parent on clear. Prefer TextTokenCustomView, then fall back to any visible numeric badge
+        // TextView if the badge widget class is renamed in a future release.
+        fun find(view: View, exactClassOnly: Boolean): String? {
             if (view.visibility != View.VISIBLE || view.alpha <= 0f) return null
-            if (view is TextView && view.javaClass.name == BADGE_TEXT_CLASS) {
-                val text = view.text.toString()
+            if (view is TextView && (!exactClassOnly || view.javaClass.name == BADGE_TEXT_CLASS)) {
+                val text = view.text?.toString()?.trim().orEmpty()
                 if (isCount(text) && text.first() != '0') return text
             }
             if (view is ViewGroup) {
-                repeat(view.childCount) { find(view.getChildAt(it))?.let { count -> return count } }
+                repeat(view.childCount) {
+                    find(view.getChildAt(it), exactClassOnly)?.let { count -> return count }
+                }
             }
             return null
         }
-        return find(tab)
+        return find(tab, exactClassOnly = true) ?: find(tab, exactClassOnly = false)
     }
 
     private fun isXhsTabSelected(tab: View): Boolean {
-        if (tab.javaClass.name != TAB_VIEW_CLASS) return false
+        if (isXhsPublishAction(tab)) return false
         if (tab.isSelected) return true
         if (tab is ViewGroup) {
             repeat(tab.childCount) { index ->
@@ -255,6 +369,25 @@ internal object XhsFloatingNavigation {
         }
         return false
     }
+
+    private fun View.hasClassNamed(expected: String): Boolean =
+        generateSequence(javaClass as Class<*>?) { it.superclass }.any { it.name == expected }
+
+    private fun View.isXinginTabBarType(): Boolean =
+        generateSequence(javaClass as Class<*>?) { it.superclass }.any {
+            it.name.startsWith("com.xingin.") && it.simpleName.endsWith("TabBarView")
+        }
+
+    private fun View.isXhsTabView(): Boolean =
+        generateSequence(javaClass as Class<*>?) { it.superclass }.any {
+            it.name == TAB_VIEW_CLASS ||
+                (it.name.startsWith("com.xingin.") && it.simpleName == "TabView")
+        }
+
+    private fun View.isPagerLike(): Boolean =
+        generateSequence(javaClass as Class<*>?) { it.superclass }.any {
+            it.name.endsWith("ViewPager") || it.name.endsWith("ViewPager2")
+        }
 }
 
 private class TabBarAccess(

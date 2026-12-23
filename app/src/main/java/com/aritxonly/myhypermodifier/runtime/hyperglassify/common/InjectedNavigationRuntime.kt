@@ -118,7 +118,7 @@ internal class InjectedBottomNavigationImmersion(
         requestInsetDispatch()
     }
 
-    fun ensureApplied() {
+    fun ensureApplied(resolvedDarkTheme: Boolean? = null) {
         if (!applied) return
         val layoutFlags = decorView.systemUiVisibility
         if (layoutFlags and MANAGED_LAYOUT_FLAGS != MANAGED_LAYOUT_FLAGS) {
@@ -144,7 +144,7 @@ internal class InjectedBottomNavigationImmersion(
         if (window.isNavigationBarContrastEnforced) {
             window.isNavigationBarContrastEnforced = false
         }
-        val light = lightNavigationBars ?: ((activity.resources.configuration.uiMode and
+        val light = lightNavigationBars ?: resolvedDarkTheme?.not() ?: ((activity.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES)
         if (insetsController.isAppearanceLightNavigationBars != light) {
             insetsController.isAppearanceLightNavigationBars = light

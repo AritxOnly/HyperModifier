@@ -403,4 +403,54 @@ class EcommerceNativeViewResolutionTest {
         controller.restore()
         assertEquals(144, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
     }
+
+    @Test
+    fun taobaoDarkModePaintsParentSurfaceBehindCartMarginAndRestoresOriginalBackground() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val originalBg = android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)
+        val mainFragment = FrameLayout(activity).apply { background = originalBg }
+        val contentHost = FrameLayout(activity)
+        val bar = View(activity)
+        mainFragment.addView(contentHost, FrameLayout.LayoutParams(1120, 2436).apply { bottomMargin = 144 })
+        mainFragment.addView(bar, FrameLayout.LayoutParams(1120, 168))
+        activity.setContentView(mainFragment)
+        mainFragment.layout(0, 0, 1120, 2436)
+        bar.layout(0, 2268, 1120, 2436)
+
+        val darkSurface = 0xFF141414.toInt()
+        val controller = TaobaoContentMarginController().apply {
+            bind(bar, contentHost)
+            dockClearancePx = 252
+            replacing = true
+            onCartTab = true
+            darkMode = true
+            darkSurfaceColor = darkSurface
+        }
+
+        controller.apply(activity.window.decorView)
+        assertEquals(252, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+        assertEquals(darkSurface, extractSolidColor(mainFragment.background))
+
+        // Switching back to light mode restores the original parent background.
+        controller.darkMode = false
+        controller.apply(activity.window.decorView)
+        assertSame(originalBg, mainFragment.background)
+
+        // Re-entering dark mode and then disposing restores both margin and background.
+        controller.darkMode = true
+        controller.apply(activity.window.decorView)
+        assertEquals(darkSurface, extractSolidColor(mainFragment.background))
+        controller.restore()
+        assertSame(originalBg, mainFragment.background)
+        assertEquals(144, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+    }
+
+    @Test
+    fun taobaoExtractsSolidColorFromWrappedAndGradientDrawables() {
+        val dark = 0xFF121212.toInt()
+        val gradient = android.graphics.drawable.GradientDrawable().apply { setColor(dark) }
+        val inset = android.graphics.drawable.InsetDrawable(gradient, 0)
+        assertEquals(dark, extractSolidColor(gradient))
+        assertEquals(dark, extractSolidColor(inset))
+    }
 }
