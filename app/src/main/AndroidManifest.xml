@@ -34,6 +34,7 @@
         <package android:name="com.taobao.idlefish" />
         <package android:name="com.ss.android.ugc.livelite" />
         <package android:name="com.cainiao.wireless" />
+        <package android:name="com.sankuai.meituan" />
     </queries>
 
     <application

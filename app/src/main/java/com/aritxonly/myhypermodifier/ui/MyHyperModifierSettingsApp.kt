@@ -154,6 +154,7 @@ internal enum class SettingsDestination(val key: String, val label: String) {
     Xianyu("app-xianyu", "闲鱼"),
     DouyinMall("app-douyin_mall", "抖音商城"),
     Cainiao("app-cainiao", "菜鸟"),
+    Meituan("app-meituan", "美团"),
     Spotify("spotify", "Spotify"),
     Media("media", "超级岛与媒体组件"),
     MediaConstraintSet("media-constraint-set", "高级布局编辑"),
@@ -253,6 +254,7 @@ private fun SettingsDestination.requiredRestartScopes(): RestartScopeDefaults = 
     SettingsDestination.Xianyu -> RestartScopeDefaults(ecommerceApps = true)
     SettingsDestination.DouyinMall -> RestartScopeDefaults(ecommerceApps = true)
     SettingsDestination.Cainiao -> RestartScopeDefaults(ecommerceApps = true)
+    SettingsDestination.Meituan -> RestartScopeDefaults(ecommerceApps = true)
     SettingsDestination.HomeEntries,
     SettingsDestination.AboutPhone,
     SettingsDestination.PhoneImage -> RestartScopeDefaults(systemSettings = true)
@@ -909,6 +911,7 @@ internal fun MyHyperModifierDetailSettingsApp(
                     SettingsDestination.Xianyu -> EcommerceSettingsPage(padding, settings, ::update, { scrollProgress = it }, onlyPackage = ModuleScopePackage.XIANYU)
                     SettingsDestination.DouyinMall -> EcommerceSettingsPage(padding, settings, ::update, { scrollProgress = it }, onlyPackage = ModuleScopePackage.DOUYIN_MALL)
                     SettingsDestination.Cainiao -> EcommerceSettingsPage(padding, settings, ::update, { scrollProgress = it }, onlyPackage = ModuleScopePackage.CAINIAO)
+                    SettingsDestination.Meituan -> EcommerceSettingsPage(padding, settings, ::update, { scrollProgress = it }, onlyPackage = ModuleScopePackage.MEITUAN)
                     SettingsDestination.NavigationGlass -> NavigationGlassSettingsPage(padding, settings, ::update) { scrollProgress = it }
                     SettingsDestination.Nio -> NioSettingsPage(padding, settings, ::update) { scrollProgress = it }
                     SettingsDestination.Ecommerce -> EcommerceSettingsPage(padding, settings, ::update, { scrollProgress = it })

@@ -250,6 +250,8 @@ final class ModuleSettings {
     static volatile boolean xianyuFloatingNavigationEnabled = ModuleDefaultValues.XIANYU_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean douyinMallFloatingNavigationEnabled = ModuleDefaultValues.DOUYIN_MALL_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean cainiaoFloatingNavigationEnabled = ModuleDefaultValues.CAINIAO_FLOATING_NAVIGATION_ENABLED;
+    static volatile boolean meituanFloatingNavigationEnabled = ModuleDefaultValues.MEITUAN_FLOATING_NAVIGATION_ENABLED;
+    static volatile boolean meituanSecondaryNavigationEnabled = ModuleDefaultValues.MEITUAN_SECONDARY_NAVIGATION_ENABLED;
     static volatile boolean spotifyFloatingNavigationEnabled = ModuleDefaultValues.SPOTIFY_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean spotifyFavoriteButtonEnabled = ModuleDefaultValues.SPOTIFY_FAVORITE_BUTTON_ENABLED;
     static volatile boolean spotifyShuffleButtonEnabled = ModuleDefaultValues.SPOTIFY_SHUFFLE_BUTTON_ENABLED;
@@ -876,6 +878,10 @@ final class ModuleSettings {
                     "douyin_mall_floating_navigation_enabled", ModuleDefaultValues.DOUYIN_MALL_FLOATING_NAVIGATION_ENABLED);
             cainiaoFloatingNavigationEnabled = values.getBoolean(
                     "cainiao_floating_navigation_enabled", ModuleDefaultValues.CAINIAO_FLOATING_NAVIGATION_ENABLED);
+            meituanFloatingNavigationEnabled = values.getBoolean(
+                    "meituan_floating_navigation_enabled", ModuleDefaultValues.MEITUAN_FLOATING_NAVIGATION_ENABLED);
+            meituanSecondaryNavigationEnabled = values.getBoolean(
+                    "meituan_secondary_navigation_enabled", ModuleDefaultValues.MEITUAN_SECONDARY_NAVIGATION_ENABLED);
             spotifyFloatingNavigationEnabled = values.getBoolean(
                     "spotify_floating_navigation_enabled", ModuleDefaultValues.SPOTIFY_FLOATING_NAVIGATION_ENABLED);
             spotifyFavoriteButtonEnabled = values.getBoolean(

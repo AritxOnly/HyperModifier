@@ -230,6 +230,12 @@ public final class MyHyperModifier extends XposedModule {
                     () -> EcommerceHooks.install(this, param.getDefaultClassLoader(), packageName));
             return;
         }
+        if (MeituanHooks.isTarget(packageName)) {
+            if (!packageName.equals(Application.getProcessName())) return;
+            installSafely(packageName, "美团悬浮底栏提前注入",
+                    () -> MeituanHooks.install(this, param.getDefaultClassLoader()));
+            return;
+        }
         if (LocalWidgetCatalogHooks.PACKAGE.equals(packageName)) return;
         if (ModuleScopePackage.INCALL_UI.equals(packageName)) {
             // InCallUI receives only material adapters, never generic resource hooks or bridges.
@@ -403,6 +409,20 @@ public final class MyHyperModifier extends XposedModule {
                 HookDiagnostics.ready(packageName);
             } catch (Throwable error) {
                 HookDiagnostics.failure(packageName, "电商应用悬浮底栏注入", error);
+            }
+            return;
+        }
+        if (MeituanHooks.isTarget(packageName)) {
+            if (!packageName.equals(Application.getProcessName())) return;
+            try {
+                ModuleSettings.setRemotePreferences(getRemotePreferences("modifier_settings"));
+                ModuleSettings.ensureLoaded();
+                if (!ModuleSettings.moduleHooksEnabled) return;
+                installSafely(packageName, "美团悬浮底栏",
+                        () -> MeituanHooks.install(this, param.getClassLoader()));
+                HookDiagnostics.ready(packageName);
+            } catch (Throwable error) {
+                HookDiagnostics.failure(packageName, "美团悬浮底栏注入", error);
             }
             return;
         }

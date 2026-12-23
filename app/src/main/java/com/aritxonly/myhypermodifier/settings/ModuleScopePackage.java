@@ -38,12 +38,13 @@ public final class ModuleScopePackage {
     public static final String XIANYU = "com.taobao.idlefish";
     public static final String DOUYIN_MALL = "com.ss.android.ugc.livelite";
     public static final String CAINIAO = "com.cainiao.wireless";
+    public static final String MEITUAN = "com.sankuai.meituan";
     public static final String PILIPLUS = "com.example.piliplus";
     public static final String BILIBILI = "tv.danmaku.bili";
     public static final Set<String> PACKAGES = Set.of(INCALL_UI, VOICE_ASSIST, SETTINGS, SYSTEM_FRAMEWORK, SYSTEM_UI, PLUGIN, XMSF, MILINK, XIAOMI_HEALTH, MI_MUSIC, NIO,
             MARKET, MI_HOME, AMAP, XIAOMI_COMMUNITY, BILIBILI, SPOTIFY, DOUYIN, ALIPAY,
             DOUYIN_LITE, KUAISHOU, KUAISHOU_LITE, XHS, WECHAT, QQ, QQ_MUSIC, AUTHENTICATOR,
-            PINDUODUO, TAOBAO, JINGDONG, XIANYU, DOUYIN_MALL, CAINIAO, PILIPLUS,
+            PINDUODUO, TAOBAO, JINGDONG, XIANYU, DOUYIN_MALL, CAINIAO, MEITUAN, PILIPLUS,
             LAUNCHER, PERSONAL_ASSISTANT);
 
     private ModuleScopePackage() {}

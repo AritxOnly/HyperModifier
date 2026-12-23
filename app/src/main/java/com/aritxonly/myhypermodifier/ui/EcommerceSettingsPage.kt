@@ -48,10 +48,25 @@ internal fun EcommerceSettingsPage(
             settings.cainiaoFloatingNavigationEnabled,
             { update(settings.copy(cainiaoFloatingNavigationEnabled = it)) },
         )
+        if (onlyPackage == null || onlyPackage == ModuleScopePackage.MEITUAN) SettingsSwitchItem(
+            "美团",
+            "适配首页 TabBlockV2 及暗色视频页，内容延展至底部",
+            settings.meituanFloatingNavigationEnabled,
+            { update(settings.copy(meituanFloatingNavigationEnabled = it)) },
+        )
+        if (onlyPackage == ModuleScopePackage.MEITUAN ||
+            (onlyPackage == null && settings.meituanFloatingNavigationEnabled)
+        ) SettingsSwitchItem(
+            "美团二级子页面独立底栏",
+            "同时适配外卖、美食、团购、闪购、买药、酒店旅行、电影演出、跑腿及小程序独立底栏",
+            settings.meituanSecondaryNavigationEnabled,
+            { update(settings.copy(meituanSecondaryNavigationEnabled = it)) },
+            enabled = settings.meituanFloatingNavigationEnabled,
+        )
     }
     SettingsSection(topLabel = "使用说明") {
         SettingItem("首次启用", "在 LSPosed 中勾选对应应用，保存后强行停止并重新打开应用。")
-        SettingItem("适配基线", "拼多多 8.23.0、淘宝 10.65.10、京东 15.7.50、闲鱼 7.28.10、抖音商城 40.1.0、菜鸟 8.11.508")
+        SettingItem("适配基线", "拼多多 8.23.0、淘宝 10.65.10、京东 15.7.50、闲鱼 7.28.10、抖音商城 40.1.0、菜鸟 8.11.508、美团 12.71.402")
         SettingItem("版本变化", "若应用更新后隐藏或改名原生底栏，模块会尝试按底部标签行重新定位。")
     }
 }

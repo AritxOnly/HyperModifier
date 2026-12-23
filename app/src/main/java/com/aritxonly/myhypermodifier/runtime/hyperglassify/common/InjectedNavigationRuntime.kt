@@ -122,7 +122,17 @@ internal class InjectedBottomNavigationImmersion(
         if (!applied) return
         val layoutFlags = decorView.systemUiVisibility
         if (layoutFlags and MANAGED_LAYOUT_FLAGS != MANAGED_LAYOUT_FLAGS) {
-            decorView.systemUiVisibility = layoutFlags or MANAGED_LAYOUT_FLAGS
+            // Preserve light status-bar appearance across deprecated systemUiVisibility writes on
+            // Android 15/16; omitting SYSTEM_UI_FLAG_LIGHT_STATUS_BAR wipes WindowInsetsController.
+            val wasLightStatusBars = insetsController.isAppearanceLightStatusBars
+            var nextFlags = layoutFlags or MANAGED_LAYOUT_FLAGS
+            if (wasLightStatusBars) {
+                nextFlags = nextFlags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            }
+            decorView.systemUiVisibility = nextFlags
+            if (insetsController.isAppearanceLightStatusBars != wasLightStatusBars) {
+                insetsController.isAppearanceLightStatusBars = wasLightStatusBars
+            }
             requestInsetDispatch()
         }
         if (window.navigationBarColor != AndroidColor.TRANSPARENT) {
@@ -144,8 +154,16 @@ internal class InjectedBottomNavigationImmersion(
     fun dispose() {
         if (!applied) return
         applied = false
-        decorView.systemUiVisibility =
+        val wasLightStatusBars = insetsController.isAppearanceLightStatusBars
+        var restoredFlags =
             (decorView.systemUiVisibility and MANAGED_LAYOUT_FLAGS.inv()) or originalManagedLayoutFlags
+        if (wasLightStatusBars) {
+            restoredFlags = restoredFlags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        decorView.systemUiVisibility = restoredFlags
+        if (insetsController.isAppearanceLightStatusBars != wasLightStatusBars) {
+            insetsController.isAppearanceLightStatusBars = wasLightStatusBars
+        }
         window.navigationBarColor = originalNavigationBarColor
         window.navigationBarDividerColor = originalNavigationBarDividerColor
         window.isNavigationBarContrastEnforced = originalNavigationBarContrastEnforced
@@ -233,7 +251,30 @@ internal class InjectedScrollableContentBottomPadding(private val contentHost: V
         val nextInset = bottomInset.coerceAtLeast(0)
         appliedInset = nextInset
         var changed = false
-        scrollableTargets(nextInset).forEach { target ->
+        val targets = scrollableTargets(nextInset)
+        // Restore any previously padded container that is no longer a target (e.g., an outer
+        // nested RecyclerView once its full-viewport inner feed RecyclerView attaches).
+        val staleEntries = originalPaddings.entries.filter { (view, _) ->
+            targets.none { it === view }
+        }
+        staleEntries.forEach { (staleView, original) ->
+            if (staleView.paddingLeft != original.left || staleView.paddingTop != original.top ||
+                staleView.paddingRight != original.right || staleView.paddingBottom != original.bottom
+            ) {
+                staleView.setPadding(original.left, original.top, original.right, original.bottom)
+                changed = true
+            }
+            original.clipToPadding?.let { origClip ->
+                (staleView as? ViewGroup)?.let { group ->
+                    if (group.clipToPadding != origClip) {
+                        group.clipToPadding = origClip
+                        changed = true
+                    }
+                }
+            }
+            originalPaddings.remove(staleView)
+        }
+        targets.forEach { target ->
             val original = originalPaddings.getOrPut(target) {
                 OriginalPadding(
                     target.paddingLeft,
@@ -284,6 +325,14 @@ internal class InjectedScrollableContentBottomPadding(private val contentHost: V
             fun collect(view: View) {
                 if (view.visibility != View.VISIBLE) return
                 if (view.isVerticalScrollContainer()) {
+                    // Nested outer-inner RecyclerViews (e.g., Meituan mbc_recycler -> feed_recycler)
+                    // embed a full-height vertical RecyclerView as their tail item. Padding the outer
+                    // RecyclerView pushes the entire inner feed upward by bottomInset and clips it
+                    // cleanly above the floating dock; recurse to pad the inner vertical feed instead.
+                    if (view is ViewGroup && view.hasNestedFullViewportVerticalScrollChild()) {
+                        repeat(view.childCount) { index -> collect(view.getChildAt(index)) }
+                        return
+                    }
                     if (!checkBottomOverlap || view.reachesBottomInsetArea(hostBottom, bottomInset)) {
                         add(view)
                     }
@@ -304,6 +353,29 @@ internal class InjectedScrollableContentBottomPadding(private val contentHost: V
         getLocationInWindow(viewLocation)
         return viewLocation[1] + height > hostBottom - insetPx
     }
+
+    private fun ViewGroup.hasNestedFullViewportVerticalScrollChild(): Boolean {
+        if (!isRecyclerViewType()) return false
+        val minChildHeight = (height * 0.5f).toInt().coerceAtLeast(1)
+        fun scan(group: ViewGroup): Boolean {
+            repeat(group.childCount) { index ->
+                val child = group.getChildAt(index)
+                if (child.visibility != View.VISIBLE) return@repeat
+                if (child.height >= minChildHeight && child.isRecyclerViewType() &&
+                    child.isVerticalScrollContainer()
+                ) {
+                    return true
+                }
+                if (child is ViewGroup && scan(child)) return true
+            }
+            return false
+        }
+        return scan(this)
+    }
+
+    private fun View.isRecyclerViewType(): Boolean =
+        generateSequence(javaClass as Class<*>?) { it.superclass }
+            .any { it.name.endsWith("RecyclerView") }
 
     private fun View.isVerticalScrollContainer(): Boolean {
         val hierarchyNames = generateSequence(javaClass as Class<*>?) { it.superclass }

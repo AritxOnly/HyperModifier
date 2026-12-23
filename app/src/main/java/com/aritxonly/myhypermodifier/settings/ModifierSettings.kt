@@ -255,6 +255,10 @@ data class ModifierSettings(
         ModuleDefaultValues.DOUYIN_MALL_FLOATING_NAVIGATION_ENABLED,
     val cainiaoFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.CAINIAO_FLOATING_NAVIGATION_ENABLED,
+    val meituanFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.MEITUAN_FLOATING_NAVIGATION_ENABLED,
+    val meituanSecondaryNavigationEnabled: Boolean =
+        ModuleDefaultValues.MEITUAN_SECONDARY_NAVIGATION_ENABLED,
     val spotifyFloatingNavigationEnabled: Boolean = ModuleDefaultValues.SPOTIFY_FLOATING_NAVIGATION_ENABLED,
     val spotifyFavoriteButtonEnabled: Boolean = ModuleDefaultValues.SPOTIFY_FAVORITE_BUTTON_ENABLED,
     val spotifyShuffleButtonEnabled: Boolean = ModuleDefaultValues.SPOTIFY_SHUFFLE_BUTTON_ENABLED,
@@ -475,6 +479,8 @@ object ModifierSettingsPresets {
         xianyuFloatingNavigationEnabled = false,
         douyinMallFloatingNavigationEnabled = false,
         cainiaoFloatingNavigationEnabled = false,
+        meituanFloatingNavigationEnabled = false,
+        meituanSecondaryNavigationEnabled = false,
         spotifyFloatingNavigationEnabled = false,
         spotifyFavoriteButtonEnabled = false,
         spotifyShuffleButtonEnabled = false,
@@ -740,6 +746,8 @@ object ModifierSettingsStore {
     private const val KEY_DOUYIN_MALL_FLOATING_NAVIGATION =
         "douyin_mall_floating_navigation_enabled"
     private const val KEY_CAINIAO_FLOATING_NAVIGATION = "cainiao_floating_navigation_enabled"
+    private const val KEY_MEITUAN_FLOATING_NAVIGATION = "meituan_floating_navigation_enabled"
+    private const val KEY_MEITUAN_SECONDARY_NAVIGATION = "meituan_secondary_navigation_enabled"
     private const val KEY_SPOTIFY_FLOATING_NAVIGATION = "spotify_floating_navigation_enabled"
     private const val KEY_SPOTIFY_FAVORITE_BUTTON = "spotify_favorite_button_enabled"
     private const val KEY_SPOTIFY_SHUFFLE_BUTTON = "spotify_shuffle_button_enabled"
@@ -1163,6 +1171,14 @@ object ModifierSettingsStore {
                 KEY_CAINIAO_FLOATING_NAVIGATION,
                 ModuleDefaultValues.CAINIAO_FLOATING_NAVIGATION_ENABLED,
             ),
+            meituanFloatingNavigationEnabled = prefs.getBoolean(
+                KEY_MEITUAN_FLOATING_NAVIGATION,
+                ModuleDefaultValues.MEITUAN_FLOATING_NAVIGATION_ENABLED,
+            ),
+            meituanSecondaryNavigationEnabled = prefs.getBoolean(
+                KEY_MEITUAN_SECONDARY_NAVIGATION,
+                ModuleDefaultValues.MEITUAN_SECONDARY_NAVIGATION_ENABLED,
+            ),
             spotifyFloatingNavigationEnabled = prefs.getBoolean(KEY_SPOTIFY_FLOATING_NAVIGATION, ModuleDefaultValues.SPOTIFY_FLOATING_NAVIGATION_ENABLED),
             spotifyFavoriteButtonEnabled = prefs.getBoolean(KEY_SPOTIFY_FAVORITE_BUTTON, ModuleDefaultValues.SPOTIFY_FAVORITE_BUTTON_ENABLED),
             spotifyShuffleButtonEnabled = prefs.getBoolean(KEY_SPOTIFY_SHUFFLE_BUTTON, ModuleDefaultValues.SPOTIFY_SHUFFLE_BUTTON_ENABLED),
@@ -1558,6 +1574,14 @@ object ModifierSettingsStore {
             .putBoolean(
                 KEY_CAINIAO_FLOATING_NAVIGATION,
                 value.cainiaoFloatingNavigationEnabled,
+            )
+            .putBoolean(
+                KEY_MEITUAN_FLOATING_NAVIGATION,
+                value.meituanFloatingNavigationEnabled,
+            )
+            .putBoolean(
+                KEY_MEITUAN_SECONDARY_NAVIGATION,
+                value.meituanSecondaryNavigationEnabled,
             )
             .putBoolean(KEY_ALIPAY_FLOATING_NAVIGATION, value.alipayFloatingNavigationEnabled)
             .putBoolean(KEY_DOUYIN_FLOATING_NAVIGATION, value.douyinFloatingNavigationEnabled)
@@ -2063,6 +2087,14 @@ object ModifierSettingsStore {
         putBoolean(
             KEY_CAINIAO_FLOATING_NAVIGATION,
             value.cainiaoFloatingNavigationEnabled,
+        )
+        putBoolean(
+            KEY_MEITUAN_FLOATING_NAVIGATION,
+            value.meituanFloatingNavigationEnabled,
+        )
+        putBoolean(
+            KEY_MEITUAN_SECONDARY_NAVIGATION,
+            value.meituanSecondaryNavigationEnabled,
         )
         putBoolean(KEY_ALIPAY_FLOATING_NAVIGATION, value.alipayFloatingNavigationEnabled)
         putBoolean(KEY_DOUYIN_FLOATING_NAVIGATION, value.douyinFloatingNavigationEnabled)

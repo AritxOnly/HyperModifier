@@ -37,6 +37,7 @@ private val glassApplications = listOf(
     GlassApplication("购物与服务", "闲鱼", ModuleScopePackage.XIANYU, SettingsDestination.Xianyu),
     GlassApplication("购物与服务", "抖音商城", ModuleScopePackage.DOUYIN_MALL, SettingsDestination.DouyinMall),
     GlassApplication("购物与服务", "菜鸟", ModuleScopePackage.CAINIAO, SettingsDestination.Cainiao),
+    GlassApplication("购物与服务", "美团", ModuleScopePackage.MEITUAN, SettingsDestination.Meituan),
     GlassApplication(RETIRED_CATEGORY, "应用商店", ModuleScopePackage.MARKET, SettingsDestination.Market),
 )
 

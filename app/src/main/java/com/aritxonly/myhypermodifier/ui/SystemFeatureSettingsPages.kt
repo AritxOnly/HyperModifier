@@ -1368,6 +1368,7 @@ internal fun restartSelectedScope(
                     add("am force-stop com.taobao.idlefish")
                     add("am force-stop com.ss.android.ugc.livelite")
                     add("am force-stop com.cainiao.wireless")
+                    add("am force-stop com.sankuai.meituan")
                 }
                 if (bilibili) add("am force-stop tv.danmaku.bili")
                 if (piliPlus) add("am force-stop com.example.piliplus")

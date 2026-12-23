@@ -46,6 +46,7 @@ internal object NavigationBarGeometryTargets {
         NavigationBarGeometryTarget("闲鱼", "闲鱼"),
         NavigationBarGeometryTarget("抖音商城", "抖音商城"),
         NavigationBarGeometryTarget("菜鸟", "菜鸟"),
+        NavigationBarGeometryTarget("美团", "美团"),
     )
     val defaultKey: String = all.first().key
 }

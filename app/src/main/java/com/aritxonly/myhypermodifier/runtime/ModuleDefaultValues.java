@@ -42,6 +42,8 @@ public final class ModuleDefaultValues {
     public static final boolean XIANYU_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean DOUYIN_MALL_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean CAINIAO_FLOATING_NAVIGATION_ENABLED = true;
+    public static final boolean MEITUAN_FLOATING_NAVIGATION_ENABLED = true;
+    public static final boolean MEITUAN_SECONDARY_NAVIGATION_ENABLED = true;
     public static final boolean SPOTIFY_FLOATING_NAVIGATION_ENABLED = true;
     public static final boolean SPOTIFY_FAVORITE_BUTTON_ENABLED = true;
     public static final boolean SPOTIFY_SHUFFLE_BUTTON_ENABLED = true;
