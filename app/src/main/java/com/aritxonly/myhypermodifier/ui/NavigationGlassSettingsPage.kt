@@ -22,22 +22,33 @@ internal fun NavigationGlassSettingsPage(
     padding: PaddingValues, settings: ModifierSettings,
     update: (ModifierSettings) -> Unit, onScroll: (Float) -> Unit,
 ) {
-    val saved = remember(settings.navigationGlassParameters) { NavigationGlassParameters.decode(settings.navigationGlassParameters) }
+    val glass = settings.navigationGlass
+    fun updateGlass(value: NavigationGlassSettings) = update(settings.copy(navigationGlass = value))
+    val saved = remember(glass.parameters) { NavigationGlassParameters.decode(glass.parameters) }
     var preview by remember(saved) { mutableStateOf(saved) }
-    var lift by remember(settings.hyperGlassifyHiddenNavigationLift) { mutableFloatStateOf(settings.hyperGlassifyHiddenNavigationLift) }
-    var geometry by remember(settings.navigationBarGeometry) {
-        mutableStateOf(NavigationBarGeometryParameters.decode(settings.navigationBarGeometry))
+    var lift by remember(glass.hiddenNavigationLift) { mutableFloatStateOf(glass.hiddenNavigationLift) }
+    var geometry by remember(glass.geometry) {
+        mutableStateOf(NavigationBarGeometryParameters.decode(glass.geometry))
+    }
+    val rates = remember { listOf(BackdropCaptureCadence.FOLLOW_DISPLAY, 15, 30, 60, 90, 120) }
+    val rateLabels = remember {
+        rates.map { rate ->
+            when (rate) {
+                BackdropCaptureCadence.FOLLOW_DISPLAY -> "跟随屏幕"
+                else -> "$rate Hz"
+            }
+        }
     }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     fun commit(value: NavigationGlassParameters = preview, liftValue: Float = lift) {
         preview = value.normalized()
-        update(settings.copy(navigationGlassParameters = preview.encode(),
-            hyperGlassifyHiddenNavigationLift = liftValue.coerceIn(0f, 48f)))
+        updateGlass(glass.copy(parameters = preview.encode(),
+            hiddenNavigationLift = liftValue.coerceIn(0f, 48f)))
     }
     fun commitGeometry(value: NavigationBarGeometryParameters = geometry) {
         geometry = value.normalized()
-        update(settings.copy(navigationBarGeometry = geometry.encode()))
+        updateGlass(glass.copy(geometry = geometry.encode()))
     }
     fun updateActiveGeometry(value: NavigationBarGeometry) {
         geometry = geometry.withActiveGeometry(value).normalized()
@@ -53,6 +64,15 @@ internal fun NavigationGlassSettingsPage(
                 onValueChangeFinished = { commit() })
         }
         AdvancedMaterialPreviewCard(preview.blurRadius, preview.fineTuning, true, bottomLiftDp = lift, useOfficialMiuixGlass = false)
+        SettingsSection(topLabel = "背景采样") {
+            WindowDropdownPreference(
+                title = "采样刷新率",
+                summary = "跟随屏幕刷新率采样，最高 120 Hz。仅影响截帧采样的底栏；高频采样可能增加耗电、发热和卡顿。",
+                items = rateLabels,
+                selectedIndex = rates.indexOf(glass.backdropRefreshRate).coerceAtLeast(0),
+                onSelectedIndexChange = { updateGlass(glass.copy(backdropRefreshRate = rates[it])) },
+            )
+        }
         SettingsSection(topLabel = "底栏位置") {
             SettingItem("底栏额外抬高", "${lift.toInt()} dp · 在系统导航栏间距之外增加")
             Slider(value = lift, valueRange = 0f..48f, steps = 47,

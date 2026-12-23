@@ -46,7 +46,6 @@ internal object XiaomiCommunityFloatingNavigation {
             inTreeOverlay = true,
             useHardwareBackdrop = false,
             allowSoftwareBackdrop = false,
-            matchDisplayBackdropRefreshRate = true,
             sampleBackdropOnSourceFrame = false,
             pixelCopyRetryDelayMs = 32L,
         ),

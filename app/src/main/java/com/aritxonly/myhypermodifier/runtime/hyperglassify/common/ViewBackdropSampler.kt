@@ -135,7 +135,6 @@ internal class ViewBackdropSampler(
     private val usePixelCopySampling: () -> Boolean = { false },
     private val minimumCaptureIntervalMs: Long = 0L,
     private val allowSoftwareFallback: Boolean = true,
-    private val matchDisplayRefreshRate: Boolean = false,
     private val sampleOnSourceFrame: Boolean = false,
     private val continuousSampling: Boolean = false,
     private val captureAfterDraw: Boolean = false,
@@ -209,12 +208,16 @@ internal class ViewBackdropSampler(
         requestCapture()
     }
 
+    private fun captureIntervalMs(): Long {
+        val rate = ModuleSettings.navigationBackdropRefreshRate
+        return BackdropCaptureCadence.captureIntervalMs(rate, source.display?.refreshRate ?: Float.NaN)
+    }
+
     fun onFrame() {
         if (captureAfterDraw) {
             if (!disposed && active && bounds != null && source.isAttachedToWindow &&
                 !captureScheduled && !hardwareInFlight) {
-                val interval = maxOf(minimumCaptureIntervalMs,
-                    BackdropCaptureCadence.intervalMs(source.display?.refreshRate ?: Float.NaN))
+                val interval = captureIntervalMs()
                 if (lastCaptureStartedAt == Long.MIN_VALUE ||
                     SystemClock.uptimeMillis() - lastCaptureStartedAt >= interval) {
                     // Let the host finish its traversal/display-list recording first.
@@ -227,9 +230,7 @@ internal class ViewBackdropSampler(
         }
         if (active && (sampleOnSourceFrame || SystemClock.uptimeMillis() < keepCapturingUntil)) {
             if (useHardwareCanvasSampling && sampleOnSourceFrame && !disposed && bounds != null) {
-                val interval = maxOf(minimumCaptureIntervalMs,
-                    if (matchDisplayRefreshRate) BackdropCaptureCadence.intervalMs(
-                        source.display?.refreshRate ?: Float.NaN) else CAPTURE_INTERVAL_MS)
+                val interval = captureIntervalMs()
                 if (lastCaptureStartedAt == Long.MIN_VALUE ||
                     SystemClock.uptimeMillis() - lastCaptureStartedAt >= interval) {
                     // Capture this drawing frame instead of waiting for a posted
@@ -274,16 +275,7 @@ internal class ViewBackdropSampler(
         if (captureScheduled) return
         val elapsed = if (lastCaptureStartedAt == Long.MIN_VALUE) Long.MAX_VALUE
         else SystemClock.uptimeMillis() - lastCaptureStartedAt
-        val captureInterval = maxOf(minimumCaptureIntervalMs, if (usePixelCopySampling()) {
-            BackdropCaptureCadence.pixelCopyIntervalMs(
-                source.display?.refreshRate ?: Float.NaN,
-                minimumCaptureIntervalMs,
-            )
-        } else if (matchDisplayRefreshRate) {
-            BackdropCaptureCadence.intervalMs(source.display?.refreshRate ?: Float.NaN)
-        } else {
-            CAPTURE_INTERVAL_MS
-        })
+        val captureInterval = captureIntervalMs()
         captureScheduled = true
         handler.postDelayed(captureRunnable, (captureInterval - elapsed).coerceAtLeast(0L))
     }

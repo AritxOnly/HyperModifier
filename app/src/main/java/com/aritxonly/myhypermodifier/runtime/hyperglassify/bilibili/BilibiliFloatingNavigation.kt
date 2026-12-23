@@ -73,7 +73,6 @@ internal object BilibiliFloatingNavigation {
             useHardwareBackdrop = false,
             minimumCaptureIntervalMs = 0L,
             allowSoftwareBackdrop = false,
-            matchDisplayBackdropRefreshRate = true,
             sampleBackdropOnSourceFrame = false,
             pixelCopyRetryDelayMs = 32L,
             requestImmersiveInsets = true,

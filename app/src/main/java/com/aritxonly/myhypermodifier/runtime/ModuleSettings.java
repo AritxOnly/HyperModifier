@@ -181,6 +181,7 @@ final class ModuleSettings {
     static volatile float statusBarNetworkTypeOffset = 0f;
     // A target process can begin drawing before the companion Provider becomes reachable. Keep
     // that bootstrap state visually neutral; the saved default is published once loading succeeds.
+    static volatile int navigationBackdropRefreshRate = BackdropCaptureCadence.FOLLOW_DISPLAY;
     static volatile String navigationGlassParameters = "";
     static volatile String navigationBarGeometry = "";
     static volatile float hyperGlassifyHiddenNavigationLift = 0f;
@@ -314,6 +315,8 @@ final class ModuleSettings {
             coverAdaptationEnabled = preferences.getBoolean(CoverAdaptationContract.KEY, false);
             deviceModeOverride = LargeScreenDevicePolicy.normalizeOverride(
                     preferences.getInt("device_mode_override", LargeScreenDevicePolicy.AUTO));
+            navigationBackdropRefreshRate = BackdropCaptureCadence.normalize(
+                    preferences.getInt(BackdropCaptureCadence.KEY, BackdropCaptureCadence.FOLLOW_DISPLAY));
             navigationBarGeometry = preferences.getString("navigation_bar_geometry", "");
             NavigationBarGeometryBridge.applyRaw(navigationBarGeometry);
             miMusicFloatingNavigationEnabled = preferences.getBoolean(
@@ -768,6 +771,8 @@ final class ModuleSettings {
             statusBarNetworkTypeBold = values.getBoolean("status_bar_network_type_bold", true);
             statusBarNetworkTypeOffset = values.getFloat("status_bar_network_type_offset", 0f);
             navigationGlassParameters = values.getString("navigation_glass_parameters", "");
+            navigationBackdropRefreshRate = BackdropCaptureCadence.normalize(
+                    values.getInt(BackdropCaptureCadence.KEY, BackdropCaptureCadence.FOLLOW_DISPLAY));
             navigationBarGeometry = values.getString("navigation_bar_geometry", "");
             NavigationBarGeometryBridge.applyRaw(navigationBarGeometry);
             hyperGlassifyHiddenNavigationLift = Math.max(0f, Math.min(48f, values.getFloat(

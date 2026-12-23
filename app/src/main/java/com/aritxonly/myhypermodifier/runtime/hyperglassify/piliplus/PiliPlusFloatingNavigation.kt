@@ -272,7 +272,6 @@ private class PiliPlusNavigationHost(
         pixelCopyWindow = activity.window,
         usePixelCopySampling = { state.visible },
         allowSoftwareFallback = false,
-        matchDisplayRefreshRate = true,
         sampleOnSourceFrame = true,
         pixelCopyRetryDelayMs = 32L,
     ) { backdropSnapshot = it }

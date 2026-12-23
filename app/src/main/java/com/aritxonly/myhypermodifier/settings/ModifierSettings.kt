@@ -16,6 +16,13 @@ data class MiHomeNavigationSettings(
     val floatingSelectionEnabled: Boolean = true,
 )
 
+data class NavigationGlassSettings(
+    val backdropRefreshRate: Int = BackdropCaptureCadence.FOLLOW_DISPLAY,
+    val parameters: String = "",
+    val geometry: String = "",
+    val hiddenNavigationLift: Float = ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
+)
+
 data class ModifierSettings(
     val settingsHomeEntryEnabled: Boolean = false,
     val settingsModulesEntryEnabled: Boolean = false,
@@ -178,9 +185,7 @@ data class ModifierSettings(
     val statusBarNetworkTypeSize: Float = 13.5f,
     val statusBarNetworkTypeBold: Boolean = true,
     val statusBarNetworkTypeOffset: Float = 0f,
-    val navigationGlassParameters: String = "",
-    val navigationBarGeometry: String = "",
-    val hyperGlassifyHiddenNavigationLift: Float = ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
+    val navigationGlass: NavigationGlassSettings = NavigationGlassSettings(),
     val xiaomiHealthFloatingNavigationEnabled: Boolean = ModuleDefaultValues.XIAOMI_HEALTH_FLOATING_NAVIGATION_ENABLED,
     val miMusicFloatingNavigationEnabled: Boolean = ModuleDefaultValues.MI_MUSIC_FLOATING_NAVIGATION_ENABLED,
     val xiaomiHealthMiuixIconsEnabled: Boolean = false,
@@ -1021,12 +1026,16 @@ object ModifierSettingsStore {
             statusBarNetworkTypeSize = prefs.getFloat(KEY_STATUS_BAR_NETWORK_TYPE_SIZE, 13.5f),
             statusBarNetworkTypeBold = prefs.getBoolean(KEY_STATUS_BAR_NETWORK_TYPE_BOLD, true),
             statusBarNetworkTypeOffset = prefs.getFloat(KEY_STATUS_BAR_NETWORK_TYPE_OFFSET, 0f),
-            navigationGlassParameters = prefs.getString(KEY_NAVIGATION_GLASS_PARAMETERS, "") ?: "",
-            navigationBarGeometry = prefs.getString(KEY_NAVIGATION_BAR_GEOMETRY, "") ?: "",
-            hyperGlassifyHiddenNavigationLift = prefs.getFloat(
-                KEY_HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
-                ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
-            ).coerceIn(0f, 48f),
+            navigationGlass = NavigationGlassSettings(
+                backdropRefreshRate = BackdropCaptureCadence.normalize(
+                    prefs.getInt(BackdropCaptureCadence.KEY, BackdropCaptureCadence.FOLLOW_DISPLAY)),
+                parameters = prefs.getString(KEY_NAVIGATION_GLASS_PARAMETERS, "") ?: "",
+                geometry = prefs.getString(KEY_NAVIGATION_BAR_GEOMETRY, "") ?: "",
+                hiddenNavigationLift = prefs.getFloat(
+                    KEY_HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
+                    ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
+                ).coerceIn(0f, 48f),
+            ),
             xiaomiHealthFloatingNavigationEnabled = prefs.getBoolean(
                 KEY_XIAOMI_HEALTH_FLOATING_NAVIGATION,
                 ModuleDefaultValues.XIAOMI_HEALTH_FLOATING_NAVIGATION_ENABLED,
@@ -1460,12 +1469,13 @@ object ModifierSettingsStore {
             .putFloat(KEY_STATUS_BAR_NETWORK_TYPE_SIZE, value.statusBarNetworkTypeSize)
             .putBoolean(KEY_STATUS_BAR_NETWORK_TYPE_BOLD, value.statusBarNetworkTypeBold)
             .putFloat(KEY_STATUS_BAR_NETWORK_TYPE_OFFSET, value.statusBarNetworkTypeOffset)
-            .putString(KEY_NAVIGATION_GLASS_PARAMETERS, value.navigationGlassParameters)
+            .putInt(BackdropCaptureCadence.KEY, BackdropCaptureCadence.normalize(value.navigationGlass.backdropRefreshRate))
+            .putString(KEY_NAVIGATION_GLASS_PARAMETERS, value.navigationGlass.parameters)
             .putString(KEY_NAVIGATION_BAR_GEOMETRY,
-                NavigationBarGeometryParameters.decode(value.navigationBarGeometry).encode())
+                NavigationBarGeometryParameters.decode(value.navigationGlass.geometry).encode())
             .putFloat(
                 KEY_HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
-                value.hyperGlassifyHiddenNavigationLift.coerceIn(0f, 48f),
+                value.navigationGlass.hiddenNavigationLift.coerceIn(0f, 48f),
             )
             .putBoolean(
                 KEY_XIAOMI_HEALTH_FLOATING_NAVIGATION,
@@ -1966,11 +1976,12 @@ object ModifierSettingsStore {
         putFloat(KEY_STATUS_BAR_NETWORK_TYPE_SIZE, value.statusBarNetworkTypeSize)
         putBoolean(KEY_STATUS_BAR_NETWORK_TYPE_BOLD, value.statusBarNetworkTypeBold)
         putFloat(KEY_STATUS_BAR_NETWORK_TYPE_OFFSET, value.statusBarNetworkTypeOffset)
-        putString(KEY_NAVIGATION_GLASS_PARAMETERS, value.navigationGlassParameters)
-        putString(KEY_NAVIGATION_BAR_GEOMETRY, value.navigationBarGeometry)
+        putInt(BackdropCaptureCadence.KEY, BackdropCaptureCadence.normalize(value.navigationGlass.backdropRefreshRate))
+        putString(KEY_NAVIGATION_GLASS_PARAMETERS, value.navigationGlass.parameters)
+        putString(KEY_NAVIGATION_BAR_GEOMETRY, value.navigationGlass.geometry)
         putFloat(
             KEY_HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
-            value.hyperGlassifyHiddenNavigationLift.coerceIn(0f, 48f),
+            value.navigationGlass.hiddenNavigationLift.coerceIn(0f, 48f),
         )
         putBoolean(
             KEY_XIAOMI_HEALTH_FLOATING_NAVIGATION,

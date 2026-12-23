@@ -144,10 +144,8 @@ internal class WindowGpuBackdropSampler(
         if (disposed || failed || scheduled || bounds == null || !gate.ready()) return
         scheduled = true
         // Runs after traversal, not another postOnAnimation frame later.
-        val interval = maxOf(
-            16L,
-            minimumCaptureIntervalMs,
-            BackdropCaptureCadence.intervalMs(source.display?.refreshRate ?: 60f),
+        val interval = BackdropCaptureCadence.captureIntervalMs(
+            ModuleSettings.navigationBackdropRefreshRate, source.display?.refreshRate ?: 60f,
         )
         val delay = if (lastCaptureAt == Long.MIN_VALUE) 0L else
             (interval - (SystemClock.uptimeMillis() - lastCaptureAt)).coerceAtLeast(0L)
@@ -248,7 +246,7 @@ internal class WindowGpuBackdropSampler(
         android.util.Log.w("MyHyperModifier", "Window GPU backdrop unavailable; using legacy PixelCopy: $reason")
         legacy = ViewBackdropSampler(source = source, excludedView = excludedView,
             pixelCopyWindow = window, usePixelCopySampling = { active },
-            allowSoftwareFallback = false, matchDisplayRefreshRate = true,
+            allowSoftwareFallback = false,
             sampleOnSourceFrame = true, pixelCopyRetryDelayMs = 32L, onSnapshotChanged = publish)
             .also { sampler ->
                 sampler.setActive(active)

@@ -13,7 +13,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
 
-/** Own video layer only. Async GPU capture, cropped/downsampled, one request at a time, max 15Hz. */
+/** Own video layer only. Async GPU capture, cropped/downsampled, one request at a time, 66 ms delay in automatic mode. */
 internal class DouyinSurfaceBackdrop(source: View, private val publish: (ViewBackdropSnapshot?) -> Unit) : Choreographer.FrameCallback {
     private val source = WeakReference(source)
     private val main = Handler(Looper.getMainLooper())
@@ -29,6 +29,7 @@ internal class DouyinSurfaceBackdrop(source: View, private val publish: (ViewBac
     @Volatile private var disposed = false
     private var pending = false
     private var scheduled = false
+    private var lastFrameNanos = 0L
     private var failed = false
     private var dirty = true
     private var epoch = 0L
@@ -114,7 +115,12 @@ internal class DouyinSurfaceBackdrop(source: View, private val publish: (ViewBac
     private fun schedule() {
         if (!active || disposed || failed || scheduled || pending || bounds == null) return
         scheduled = true
-        clock.postFrameCallbackDelayed(this, 66L)
+        val rate = ModuleSettings.navigationBackdropRefreshRate
+        val elapsedMs = (System.nanoTime() - lastFrameNanos) / 1_000_000L
+        val delay = BackdropCaptureCadence.surfaceDelayMs(
+            rate, source.get()?.display?.refreshRate ?: Float.NaN, elapsedMs,
+        )
+        clock.postFrameCallbackDelayed(this, delay)
     }
     private fun discover(root: View) {
         surfaces.clear()
@@ -172,6 +178,7 @@ internal class DouyinSurfaceBackdrop(source: View, private val publish: (ViewBac
         watch(view)
         val control = view.surfaceControl?.takeIf { it.isValid } ?: return
         val crop = Rect(rect).apply { offset(-originX, -originY) }
+        lastFrameNanos = frameTimeNanos
         val captureEpoch = epoch
         val id = ++requestId
         pending = true
