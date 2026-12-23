@@ -111,6 +111,8 @@ internal data class NativeViewBottomBarTarget(
     val tabLabelOffsetY: (String, Int) -> Dp = { _, _ -> 0.dp },
     /** Use the host bar's screen bounds for horizontal dock width instead of the 16dp design margin. */
     val matchNativeBarHorizontalBounds: Boolean = false,
+    /** Anchor the overlay window to the actual native tab strip instead of the whole host window. */
+    val fitOverlayToTabStrip: Boolean = true,
     /** Optional whole-dock correction for hosts whose stacked content sits above the native icons. */
     val navigationContentOffsetY: Dp = 0.dp,
     val contentHostResourceName: String? = null,
@@ -451,7 +453,12 @@ private class NativeViewBottomBarHost private constructor(
     private val overlayView = ShadowPassThroughFrameLayout(activity)
     private val composeView = ComposeView(target.composeContext(activity))
     private val visibility = FloatingNavigationVisibility(overlayView, windowManager.takeUnless { target.inTreeOverlay })
-    private val overlayAnchor = NativeTabOverlayAnchor(overlayParent, overlayView, windowManager.takeUnless { target.inTreeOverlay })
+    private val overlayAnchor = NativeTabOverlayAnchor(
+        overlayParent,
+        overlayView,
+        windowManager.takeUnless { target.inTreeOverlay },
+        fitTabStripWidth = target.fitOverlayToTabStrip,
+    )
     private var composeWindowAttached = false
     private val gpuSource = target.resolveGpuSource?.invoke(nativeBottomBar)
         ?: target.gpuContentResourceName?.let { name ->

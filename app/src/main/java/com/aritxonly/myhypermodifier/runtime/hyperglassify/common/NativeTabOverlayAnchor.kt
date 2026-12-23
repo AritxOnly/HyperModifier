@@ -14,6 +14,7 @@ internal class NativeTabOverlayAnchor(
     private val overlay: View,
     private val manager: WindowManager? = null,
     private val followNativeBottom: Boolean = true,
+    private val fitTabStripWidth: Boolean = true,
 ) : ViewTreeObserver.OnGlobalLayoutListener {
     private val location = IntArray(2)
     private var dirty = true
@@ -60,6 +61,13 @@ internal class NativeTabOverlayAnchor(
         val inTree = params is FrameLayout.LayoutParams
         val start = if (inTree) decor.paddingLeft else 0
         val end = decor.width - if (inTree) decor.paddingRight else 0
+        if (!fitTabStripWidth) {
+            // Hosts with an inset or off-center native dock still get a window-wide overlay so
+            // the injected floating bar can keep its own centered width and margins.
+            left = start
+            right = end
+            stripBottom = barBottom
+        }
         left = maxOf(left, start)
         right = minOf(right, end)
         if (right <= left) return

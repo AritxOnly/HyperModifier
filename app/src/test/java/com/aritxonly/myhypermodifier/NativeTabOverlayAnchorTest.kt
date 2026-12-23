@@ -58,6 +58,29 @@ class NativeTabOverlayAnchorTest {
         anchor.dispose()
     }
 
+    @Test fun windowWideOverlayIgnoresAnInsetAndShiftedNativeTabStrip() {
+        val wideOverlay = View(activity).also { root.addView(it) }
+        val wideParams = { wideOverlay.layoutParams as FrameLayout.LayoutParams }
+        val wideAnchor = NativeTabOverlayAnchor(
+            root,
+            wideOverlay,
+            fitTabStripWidth = false,
+        )
+        val first = View(activity).also { bar.addView(it) }
+        val last = View(activity).also { bar.addView(it) }
+        root.layout(0, 0, 1120, 2436)
+        bar.layout(158, 2092, 1110, 2272)
+        first.layout(0, 24, 180, 180)
+        last.layout(768, 24, 948, 180)
+
+        wideAnchor.align(bar, listOf(first, last))
+
+        assertEquals(0, wideParams().leftMargin)
+        assertEquals(MATCH_PARENT, wideParams().width)
+        assertEquals(WRAP_CONTENT, wideParams().height)
+        wideAnchor.dispose()
+    }
+
     @Test fun amapPanelFollowsHorizontalPaneWhileKeepingItsWindowBottomPlacement() {
         val panel = View(activity)
         val panelParams = WindowManager.LayoutParams().apply {

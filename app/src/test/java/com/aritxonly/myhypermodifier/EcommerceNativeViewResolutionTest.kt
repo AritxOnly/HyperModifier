@@ -231,6 +231,37 @@ class EcommerceNativeViewResolutionTest {
     }
 
     @Test
+    fun jingdongRoundedDockBackdropIsHiddenWithNavigationGroup() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.resources.displayMetrics.density = 3f
+        val root = FrameLayout(activity)
+        val bottomHost = FrameLayout(activity)
+        val chrome = FrameLayout(activity)
+        val backdrop = View(activity)
+        val bar = View(activity)
+        chrome.addView(backdrop, FrameLayout.LayoutParams(1080, 210).apply { topMargin = 45 })
+        chrome.addView(bar, FrameLayout.LayoutParams(1080, 195))
+        bottomHost.addView(chrome, FrameLayout.LayoutParams(1080, 255))
+        root.addView(bottomHost, FrameLayout.LayoutParams(1080, 255).apply { topMargin = 2181 })
+        activity.setContentView(root)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2436, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 1080, 2436)
+        bottomHost.layout(0, 2181, 1080, 2436)
+        chrome.layout(0, 0, 1080, 255)
+        backdrop.layout(0, 45, 1080, 255)
+        bar.layout(0, 0, 1080, 195)
+
+        val shells = compactNativeChromeShells(bar)
+
+        assertTrue(shells.contains(chrome))
+        assertTrue(shells.contains(bottomHost))
+        assertFalse(shells.contains(root))
+    }
+
+    @Test
     fun taobaoCompactTabHostIsHiddenWithItsNavigationBackground() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val host = TestTabHost(activity)

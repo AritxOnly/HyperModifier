@@ -154,10 +154,13 @@ internal object EcommerceNavigationTargets {
                 }
             },
             resolveNativeChromeShells = { bar ->
-                if (spec.packageName == "com.taobao.taobao") {
-                    findTaobaoChromeShells(bar)
-                } else {
-                    emptyList()
+                when (spec.packageName) {
+                    "com.taobao.taobao" -> findTaobaoChromeShells(bar)
+                    // JD paints its rounded dock backdrop in a sibling BottomCropImage under
+                    // the bottom container. Hiding only NavigationGroup leaves that backdrop
+                    // behind the injected dock, so suppress the compact container as well.
+                    "com.jingdong.app.mall" -> compactNativeChromeShells(bar)
+                    else -> emptyList()
                 }
             },
             tabClassNames = emptySet(),
@@ -256,14 +259,21 @@ internal object EcommerceNavigationTargets {
                 when (spec.packageName) {
                     "com.ss.android.ugc.livelite" -> 100L
                     "com.taobao.idlefish" -> 120L
+                    "com.jingdong.app.mall" -> 16L
                     else -> 48L
                 },
             allowSoftwareBackdrop = spec.packageName != "com.ss.android.ugc.livelite" &&
-                spec.packageName != "com.taobao.idlefish",
+                spec.packageName != "com.taobao.idlefish" &&
+                spec.packageName != "com.jingdong.app.mall",
             sampleBackdropOnSourceFrame = true,
             sampleBackdropForTabs = { _, _ -> true },
             useHardwareBackdrop = spec.packageName == "com.ss.android.ugc.livelite" ||
-                spec.packageName == "com.taobao.idlefish",
+                spec.packageName == "com.taobao.idlefish" ||
+                spec.packageName == "com.jingdong.app.mall",
+            useWindowGpuBackdrop = spec.packageName == "com.jingdong.app.mall",
+            // JD's AI navigation variant insets and shifts its native tab strip. Keep the
+            // injected dock centered on the full window instead of inheriting that offset.
+            fitOverlayToTabStrip = spec.packageName != "com.jingdong.app.mall",
             pixelCopyRetryDelayMs =
                 when (spec.packageName) {
                     "com.ss.android.ugc.livelite" -> 1_000L
