@@ -165,6 +165,55 @@ internal class InjectedBottomNavigationImmersion(
     }
 }
 
+/** Strips fixed bottom margin/padding reserved for a host bar and restores it with the overlay. */
+internal class InjectedContentBottomReservation {
+    private data class Original(
+        val bottomMargin: Int?,
+        val bottomPadding: Int,
+    )
+
+    private val originals = WeakHashMap<View, Original>()
+
+    fun apply(views: List<View>): Boolean {
+        var changed = false
+        views.forEach { view ->
+            val original = originals.getOrPut(view) {
+                Original(
+                    (view.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin,
+                    view.paddingBottom,
+                )
+            }
+            val params = view.layoutParams as? ViewGroup.MarginLayoutParams
+            if (params != null && params.bottomMargin != 0) {
+                params.bottomMargin = 0
+                view.layoutParams = params
+                changed = true
+            }
+            if (view.paddingBottom != 0) {
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, 0)
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    fun restore() {
+        originals.forEach { (view, original) ->
+            val params = view.layoutParams as? ViewGroup.MarginLayoutParams
+            if (original.bottomMargin != null && params != null &&
+                params.bottomMargin != original.bottomMargin
+            ) {
+                params.bottomMargin = original.bottomMargin
+                view.layoutParams = params
+            }
+            if (view.paddingBottom != original.bottomPadding) {
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, original.bottomPadding)
+            }
+        }
+        originals.clear()
+    }
+}
+
 /** Adds scrollable end space without permanently lifting the visible page above the floating bar. */
 internal class InjectedScrollableContentBottomPadding(private val contentHost: View) {
     private data class OriginalPadding(

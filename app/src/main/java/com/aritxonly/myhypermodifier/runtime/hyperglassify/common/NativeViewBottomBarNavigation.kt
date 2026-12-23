@@ -118,6 +118,8 @@ internal data class NativeViewBottomBarTarget(
     val contentHostResourceName: String? = null,
     /** Removes a host's fixed navigation inset from the page container. */
     val removeContentHostBottomMargin: Boolean = false,
+    /** Removes fixed bottom margin/padding that reserves room for the native bar. */
+    val resolveContentBottomReservations: ((View) -> List<View>)? = null,
     val overlayAllowed: (Activity) -> Boolean = { true },
     val nativeBarVisible: (View) -> Boolean = { true },
     val resolveDarkTheme: ((Activity, View, List<View>, Int) -> Boolean?)? = null,
@@ -498,6 +500,7 @@ private class NativeViewBottomBarHost private constructor(
     private val iconSnapshotter = NativeTabIconSnapshotter(activity.resources, activity.theme)
     private val trimmedIconCache = WeakHashMap<View, TrimmedNativeIconEntry>()
     private val contentPaddingPolicy = NavigationContentPaddingPolicy()
+    private val contentBottomReservation = InjectedContentBottomReservation()
     private val contentLayoutListener = View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
         if (r - l != oldR - oldL || b - t != oldB - oldT) contentPaddingPolicy.invalidate()
     }
@@ -709,6 +712,7 @@ private class NativeViewBottomBarHost private constructor(
         nativeBottomBar.removeOnAttachStateChangeListener(nativeBottomBarAttachment)
         overlayView.removeOnLayoutChangeListener(composeLayoutListener)
         contentBottomPadding?.dispose()
+        contentBottomReservation.restore()
         if (overlayParent.viewTreeObserver.isAlive) {
             overlayParent.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
         }
@@ -904,6 +908,9 @@ private class NativeViewBottomBarHost private constructor(
             if (target.manageWindowImmersion) windowImmersion.ensureApplied()
             target.onChromeReplacement(activity, true)
             ensureContentReservationRemoved()
+            target.resolveContentBottomReservations?.invoke(overlayParent)?.let { reservations ->
+                if (contentBottomReservation.apply(reservations)) contentPaddingPolicy.invalidate()
+            }
             val contentInset = overlayView.injectedNavigationContentInsetPx()
             if (applyContentPadding(contentInset)) {
                 sampler?.requestCaptureBurst()
@@ -911,6 +918,7 @@ private class NativeViewBottomBarHost private constructor(
         } else if (replacingNativeChrome) {
             replacingNativeChrome = false
             contentBottomPadding?.dispose()
+            contentBottomReservation.restore()
             contentPaddingPolicy.invalidate()
             restoreContentReservation()
             windowImmersion.dispose()

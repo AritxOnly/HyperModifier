@@ -280,15 +280,27 @@ internal object EcommerceNavigationTargets {
                     "com.taobao.idlefish" -> 800L
                     else -> 700L
                 },
-            resolveContentHost = { root ->
-                val id = root.resources.getIdentifier(
-                    "tbTabFragment",
-                    "id",
-                    "com.taobao.taobao",
-                )
-                root.findViewById(id)
+            resolveContentHost = if (spec.packageName == "com.taobao.taobao") {
+                { root ->
+                    val id = root.resources.getIdentifier(
+                        "tbTabFragment",
+                        "id",
+                        "com.taobao.taobao",
+                    )
+                    root.findViewById(id)
+                }
+            } else {
+                null
             },
+            contentHostResourceName =
+                if (spec.packageName == "com.taobao.idlefish") "id_pager" else null,
             removeContentHostBottomMargin = spec.packageName == "com.taobao.taobao",
+            resolveContentBottomReservations =
+                if (spec.packageName == "com.taobao.idlefish") {
+                    ::findIdlefishContentBottomReservations
+                } else {
+                    null
+                },
             ignoreBottomNavigationInset =
                 spec.packageName == "com.taobao.taobao" && !largeScreenDevice,
             stableNavigationInset = true,
@@ -467,6 +479,63 @@ private fun isProductActionLabel(label: String): Boolean {
     if (normalized.isBlank() || normalized.startsWith("tab-")) return false
     return PRODUCT_ACTION_LABEL_HINTS.any(normalized::contains) ||
         normalized == "评价"
+}
+
+private val idlefishReservationIdCache = HashMap<String, Int>()
+private val idlefishReservationDimenCache = HashMap<String, Int>()
+
+private fun idlefishResourceId(resources: android.content.res.Resources, name: String): Int =
+    synchronized(idlefishReservationIdCache) {
+        idlefishReservationIdCache.getOrPut(name) {
+            resources.getIdentifier(name, "id", "com.taobao.idlefish")
+        }
+    }
+
+private fun idlefishDimensionPx(resources: android.content.res.Resources, name: String): Int =
+    synchronized(idlefishReservationDimenCache) {
+        idlefishReservationDimenCache.getOrPut(name) {
+            val id = resources.getIdentifier(name, "dimen", "com.taobao.idlefish")
+            if (id == 0) 0 else resources.getDimensionPixelSize(id)
+        }
+    }
+
+/**
+ * Idlefish reserves the native tab bar height on each root tab page: a bottom margin on the home
+ * container and city swipe container, and bottom padding on the personal root. Only the direct
+ * children of MainNavigateTabViewPager are inspected, keeping discovery O(tab count).
+ */
+internal fun findIdlefishContentBottomReservations(root: View): List<View> {
+    val resources = root.resources
+    return findIdlefishContentBottomReservations(
+        root = root,
+        pagerId = idlefishResourceId(resources, "id_pager"),
+        homeContainerId = idlefishResourceId(resources, "home_container"),
+        homeSwipeRefreshId = idlefishResourceId(resources, "home_swipe_refresh"),
+        reservationPx = idlefishDimensionPx(resources, "main_indicator_height"),
+    )
+}
+
+internal fun findIdlefishContentBottomReservations(
+    root: View,
+    pagerId: Int,
+    homeContainerId: Int,
+    homeSwipeRefreshId: Int,
+    reservationPx: Int,
+): List<View> {
+    val pager = (if (pagerId != 0) root.findViewById<ViewGroup>(pagerId) else null)
+        ?: return emptyList()
+    val result = ArrayList<View>(4)
+    repeat(pager.childCount) { index ->
+        val tabRoot = pager.getChildAt(index)
+        if (reservationPx > 0 && tabRoot.paddingBottom == reservationPx) result += tabRoot
+        if (tabRoot is ViewGroup) {
+            repeat(tabRoot.childCount) { childIndex ->
+                val child = tabRoot.getChildAt(childIndex)
+                if (child.id == homeContainerId || child.id == homeSwipeRefreshId) result += child
+            }
+        }
+    }
+    return result.distinct()
 }
 
 private val PRODUCT_ACTION_LABEL_HINTS = listOf(
