@@ -305,6 +305,7 @@ private class MiHomeNavigationHost private constructor(
         if (replacingNativeChrome && contentBottomPadding.ensureApplied()) {
             sampler.requestCaptureBurst()
         }
+        selectionBars.onFrame()
         syncNativeState()
         logNavigationGeometry()
         sampler.onFrame()
@@ -376,10 +377,18 @@ private class MiHomeNavigationHost private constructor(
 
     private fun refreshContextualActionBar(): Boolean {
         val match = overlayParent.findContextualActionBar(contextualViewIds, editTitleId, editHeaderId)
-        editorHeader = if (match is TextView && match.id == editTitleId)
-            (match.parent as? ViewGroup)?.takeIf { it.id == editHeaderId } else null
+        editorHeader = findEditorHeader()
         updateSelectionBars()
         return match != null
+    }
+
+    private fun findEditorHeader(): ViewGroup? {
+        if (editHeaderId == 0 || editTitleId == 0) return null
+        val header = overlayParent.findViewById<ViewGroup>(editHeaderId) ?: return null
+        if (!header.isShown || header.width <= 0 || header.height <= 0) return null
+        val title = header.findViewById<View>(editTitleId) ?: return null
+        if (!title.isShown) return null
+        return header
     }
 
     private fun updateSelectionBars() {
@@ -504,7 +513,7 @@ private class MiHomeNavigationHost private constructor(
         if (!refreshPolicy.shouldRefresh(SystemClock.uptimeMillis(), force || state.tabs.isEmpty())) {
             return
         }
-        if (editorHeader != null) updateSelectionBars()
+        updateSelectionBars()
         val tabs = nativeTabViews()
         overlayAnchor.align(nativeTabLayout, tabs)
         val selected = runCatching {

@@ -1,5 +1,8 @@
 package com.aritxonly.myhypermodifier
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
@@ -7,10 +10,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.animation.AccelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,7 +39,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.unit.IntOffset
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -60,21 +63,43 @@ internal class MiHomeSelectionBars(
     private val footerId = id("asc")
     private val actionsId = id("b4h")
     private val emptyHintId = id("bao")
+    private val topAlpha = mutableFloatStateOf(0f)
+    private val bottomAlpha = mutableFloatStateOf(0f)
+    private val dismissProgress = mutableFloatStateOf(1f)
     private var topSurface: SelectionSurface? = null
     private var bottomSurface: SelectionSurface? = null
     private var editor: ViewGroup? = null
     private var overlay: View? = null
     private var sampler: ViewBackdropSampler? = null
+    private var dismissAnimator: ValueAnimator? = null
     private var geometry by mutableStateOf<SelectionGeometry?>(null)
     private var snapshot by mutableStateOf<ViewBackdropSnapshot?>(null)
+    private var active = false
+    private var exiting = false
+    private var lastTopTranslation = Float.NaN
+    private var lastBottomTranslation = Float.NaN
+    private var lastEditorTranslation = Float.NaN
+    private var lastTopSize = 0
+    private var lastBottomSize = 0
 
     fun update(header: ViewGroup?) {
-        if (header != null && header === topSurface?.bar && bottomSurface?.bar?.isShown == true) {
+        if (header == null) {
+            dismiss()
+            return
+        }
+        if (active && header === topSurface?.bar && bottomSurface?.bar?.isShown == true) {
+            if (exiting) {
+                exiting = false
+                dismissAnimator?.cancel()
+                dismissAnimator = null
+                dismissProgress.floatValue = 1f
+            }
+            syncAlpha()
             publishGeometry()
             return
         }
         clear()
-        if (header == null || headerId == 0 || header.id != headerId) return
+        if (headerId == 0 || header.id != headerId) return
         val editor = header.parent as? ViewGroup ?: return
         val footer = editor.findViewById<View>(footerId) as? ViewGroup ?: return
         val actions = footer.findViewById<View>(actionsId) as? ViewGroup ?: return
@@ -86,14 +111,79 @@ internal class MiHomeSelectionBars(
         topSurface = SelectionSurface(header, null, true, dark, px(14), 0)
         bottomSurface = SelectionSurface(footer, actions, false, dark, px(14), emptyHintId)
         this.editor = editor
+        active = true
+        exiting = false
+        dismissProgress.floatValue = 1f
+        lastTopTranslation = Float.NaN
+        lastBottomTranslation = Float.NaN
+        lastEditorTranslation = Float.NaN
+        lastTopSize = 0
+        lastBottomSize = 0
+        syncAlpha()
         publishGeometry()
         if (geometry == null || !attachOverlay(editor, backdropSource)) clear()
     }
 
+    fun onFrame() {
+        if (!active || exiting) return
+        syncAlpha()
+        val top = topSurface?.bar ?: return
+        val bottom = bottomSurface?.bar ?: return
+        val editor = editor ?: return
+        val topTranslation = top.translationY
+        val bottomTranslation = bottom.translationY
+        val editorTranslation = editor.translationY
+        val topSize = top.width * 31 + top.height
+        val bottomSize = bottom.width * 31 + bottom.height
+        if (topTranslation == lastTopTranslation && bottomTranslation == lastBottomTranslation &&
+            editorTranslation == lastEditorTranslation && topSize == lastTopSize &&
+            bottomSize == lastBottomSize) return
+        lastTopTranslation = topTranslation
+        lastBottomTranslation = bottomTranslation
+        lastEditorTranslation = editorTranslation
+        lastTopSize = topSize
+        lastBottomSize = bottomSize
+        publishGeometry()
+    }
+
+    private fun syncAlpha() {
+        val top = topSurface?.bar?.alpha?.coerceIn(0f, 1f) ?: 0f
+        val bottom = bottomSurface?.bar?.alpha?.coerceIn(0f, 1f) ?: 0f
+        if (topAlpha.floatValue != top) topAlpha.floatValue = top
+        if (bottomAlpha.floatValue != bottom) bottomAlpha.floatValue = bottom
+    }
+
+    private fun dismiss() {
+        if (!active || exiting) return
+        exiting = true
+        dismissAnimator?.cancel()
+        val duration = (EXIT_DURATION_MS * dismissProgress.floatValue).toLong().coerceAtLeast(70L)
+        dismissAnimator = ValueAnimator.ofFloat(dismissProgress.floatValue, 0f).apply {
+            this.duration = duration
+            interpolator = AccelerateInterpolator(1.5f)
+            addUpdateListener { dismissProgress.floatValue = it.animatedValue as Float }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (dismissAnimator === animation) dismissAnimator = null
+                    if (exiting) clear()
+                }
+            })
+            start()
+        }
+    }
+
     fun clear() {
+        active = false
+        exiting = false
+        val running = dismissAnimator
+        dismissAnimator = null
+        running?.cancel()
         sampler?.dispose()
         sampler = null
         snapshot = null
+        dismissProgress.floatValue = 1f
+        topAlpha.floatValue = 0f
+        bottomAlpha.floatValue = 0f
         overlay?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
         overlay = null
         geometry = null
@@ -108,7 +198,7 @@ internal class MiHomeSelectionBars(
         val parent = editor.parent as? ViewGroup ?: return null
         return (0 until parent.childCount)
             .map(parent::getChildAt)
-            .filter { it !== editor && it.isShown && it.width > 0 && it.height > 0 }
+            .filter { it !== editor && it !== overlay && it.isShown && it.width > 0 && it.height > 0 }
             .filter { it.width >= editor.width * 3 / 4 && it.height >= editor.height * 3 / 4 }
             .maxByOrNull { it.width * it.height }
     }
@@ -137,6 +227,8 @@ internal class MiHomeSelectionBars(
     }
 
     private fun attachOverlay(editor: ViewGroup, source: View): Boolean = runCatching {
+        val parent = editor.parent as? ViewGroup ?: return false
+        val editorIndex = parent.indexOfChild(editor).coerceAtLeast(0)
         val host = SelectionGlassHost(decor.context)
         val view = ComposeView(decor.context)
         view.setViewTreeLifecycleOwner(owner)
@@ -146,7 +238,13 @@ internal class MiHomeSelectionBars(
         view.setParentCompositionContext(host.createLifecycleAwareWindowRecomposer(lifecycle = owner.lifecycle))
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         view.setContent {
-            SelectionGlassOverlay(geometry = geometry, snapshot = snapshot)
+            SelectionGlassOverlay(
+                geometry = geometry,
+                snapshot = snapshot,
+                topAlpha = topAlpha,
+                bottomAlpha = bottomAlpha,
+                dismissProgress = dismissProgress,
+            )
         }
         host.addView(
             view,
@@ -155,22 +253,18 @@ internal class MiHomeSelectionBars(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        val params = when (editor) {
-            is ConstraintLayout -> ConstraintLayout.LayoutParams(
+        val params = if (parent is FrameLayout) {
+            FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
-            ).apply {
-                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-            }
-            else -> ViewGroup.LayoutParams(
+            )
+        } else {
+            ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        editor.addView(host, 0, params)
+        parent.addView(host, editorIndex, params)
         overlay = host
         val editorLocation = IntArray(2)
         editor.getLocationInWindow(editorLocation)
@@ -191,6 +285,10 @@ internal class MiHomeSelectionBars(
         sampler.requestCaptureBurst(260L)
         true
     }.getOrElse { false }
+
+    private companion object {
+        const val EXIT_DURATION_MS = 150L
+    }
 }
 
 private data class SelectionGeometry(
@@ -220,6 +318,7 @@ private class SelectionSurface(
     private val density = bar.resources.displayMetrics.density
     private fun px(dp: Int) = (dp * density).roundToInt()
     private val originalBackground: Drawable? = bar.background
+    private val enterOffsetPx = if (header) -px(12) else px(16)
     private val divider: View? = (0 until bar.childCount).map(bar::getChildAt)
         .firstOrNull { it.javaClass == View::class.java && it.height in 1..px(1) }
     private val dividerAlpha: Float? = divider?.alpha
@@ -279,7 +378,7 @@ private class SelectionSurface(
                 topPx = top,
                 widthPx = width,
                 heightPx = height,
-                enterOffsetPx = -px(12),
+                enterOffsetPx = enterOffsetPx,
             )
         }
         val anchorView = anchor ?: return null
@@ -292,7 +391,7 @@ private class SelectionSurface(
             topPx = actionsTop,
             widthPx = width,
             heightPx = height,
-            enterOffsetPx = px(16),
+            enterOffsetPx = enterOffsetPx,
         )
     }
 
@@ -311,7 +410,7 @@ private class SelectionSurface(
     }
 }
 
-private class SelectionGlassHost(context: Context) : android.widget.FrameLayout(context) {
+private class SelectionGlassHost(context: Context) : FrameLayout(context) {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean = false
     override fun onTouchEvent(event: MotionEvent): Boolean = false
 }
@@ -320,25 +419,24 @@ private class SelectionGlassHost(context: Context) : android.widget.FrameLayout(
 private fun SelectionGlassOverlay(
     geometry: SelectionGeometry?,
     snapshot: ViewBackdropSnapshot?,
+    topAlpha: State<Float>,
+    bottomAlpha: State<Float>,
+    dismissProgress: State<Float>,
 ) {
     val current = geometry ?: return
+    val dismiss = dismissProgress.value.coerceIn(0f, 1f)
+    val topProgress = topAlpha.value.coerceIn(0f, 1f) * dismiss
+    val bottomProgress = bottomAlpha.value.coerceIn(0f, 1f) * dismiss
     val dark = current.dark
     val materialColors = remember(dark) { MhmPresetColors.material(dark) }
     val miuixColors = remember(dark, materialColors) { MhmPresetColors.miuix(materialColors, dark) }
     val backdrop = rememberLayerBackdrop()
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
-    val enterProgress by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
-        label = "mihome_selection_glass_enter",
-    )
     MaterialTheme(colorScheme = materialColors) {
         MiuixTheme(colors = miuixColors) {
             CompositionLocalProvider(LocalAdvancedMaterialSpec provides navigationGlassMaterial()) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     ViewBackdropLayer(snapshot, backdrop)
-                    if (current.headerHeightPx > 0) {
+                    if (current.headerHeightPx > 0 && topProgress > 0f) {
                         val density = LocalDensity.current
                         val scrimColor = if (dark) Color.Black.copy(alpha = 0.9f) else
                             Color(0xFFF7F7F7).copy(alpha = 0.94f)
@@ -349,6 +447,7 @@ private fun SelectionGlassOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(with(density) { current.headerHeightPx.toDp() })
+                                .graphicsLayer { alpha = topProgress }
                                 .drawBehind {
                                     val safe = safeFraction.coerceIn(0f, 1f)
                                     val stops = if (safe > 0.02f && safe < 0.98f) {
@@ -368,7 +467,8 @@ private fun SelectionGlassOverlay(
                         SelectionGlassPill(
                             rect = pill,
                             backdrop = snapshot?.let { backdrop },
-                            progress = enterProgress,
+                            progress = topProgress,
+                            dismiss = dismiss,
                             isDark = dark,
                         )
                     }
@@ -376,7 +476,8 @@ private fun SelectionGlassOverlay(
                         SelectionGlassPill(
                             rect = pill,
                             backdrop = snapshot?.let { backdrop },
-                            progress = enterProgress,
+                            progress = bottomProgress,
+                            dismiss = dismiss,
                             isDark = dark,
                         )
                     }
@@ -391,8 +492,10 @@ private fun SelectionGlassPill(
     rect: SelectionPillGeometry,
     backdrop: LayerBackdrop?,
     progress: Float,
+    dismiss: Float,
     isDark: Boolean,
 ) {
+    if (progress <= 0f) return
     val density = LocalDensity.current
     val shape = Capsule()
     Box(
@@ -400,14 +503,19 @@ private fun SelectionGlassPill(
             .offset {
                 IntOffset(
                     rect.leftPx,
-                    rect.topPx + (rect.enterOffsetPx * (1f - progress)).roundToInt(),
+                    rect.topPx + (rect.enterOffsetPx * (1f - dismiss)).roundToInt(),
                 )
             }
             .size(
                 width = with(density) { rect.widthPx.toDp() },
                 height = with(density) { rect.heightPx.toDp() },
             )
-            .graphicsLayer { alpha = progress }
+            .graphicsLayer {
+                alpha = progress
+                val scale = 0.96f + 0.04f * dismiss
+                scaleX = scale
+                scaleY = scale
+            }
             .floatingNavigationShadow(shape = shape, isDark = isDark),
     ) {
         SoftGlassSurface(
