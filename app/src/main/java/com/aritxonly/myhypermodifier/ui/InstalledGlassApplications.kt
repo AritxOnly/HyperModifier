@@ -2,13 +2,19 @@ package com.aritxonly.myhypermodifier
 
 import android.content.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private const val RETIRED_CATEGORY = "已停止维护"
+internal const val RETIRED_NAVIGATION = "悬浮底栏已停止维护"
 
 private data class GlassApplication(val category: String, val name: String, val packageName: String, val destination: SettingsDestination)
 private val glassApplications = listOf(
-    GlassApplication("健康与生活", "小米运动健康", ModuleScopePackage.XIAOMI_HEALTH, SettingsDestination.XiaomiHealth),
+    GlassApplication(RETIRED_CATEGORY, "小米运动健康", ModuleScopePackage.XIAOMI_HEALTH, SettingsDestination.XiaomiHealth),
     GlassApplication("健康与生活", "米家", ModuleScopePackage.MI_HOME, SettingsDestination.MiHome),
     GlassApplication("健康与生活", "高德地图", ModuleScopePackage.AMAP, SettingsDestination.Amap),
     GlassApplication("健康与生活", "蔚来汽车", ModuleScopePackage.NIO, SettingsDestination.Nio),
@@ -31,7 +37,7 @@ private val glassApplications = listOf(
     GlassApplication("购物与服务", "闲鱼", ModuleScopePackage.XIANYU, SettingsDestination.Xianyu),
     GlassApplication("购物与服务", "抖音商城", ModuleScopePackage.DOUYIN_MALL, SettingsDestination.DouyinMall),
     GlassApplication("购物与服务", "菜鸟", ModuleScopePackage.CAINIAO, SettingsDestination.Cainiao),
-    GlassApplication("系统应用", "应用商店", ModuleScopePackage.MARKET, SettingsDestination.Market),
+    GlassApplication(RETIRED_CATEGORY, "应用商店", ModuleScopePackage.MARKET, SettingsDestination.Market),
 )
 
 /** Query only supported packages on IO, then refresh on package changes; never during composition. */
@@ -82,15 +88,44 @@ internal fun InstalledGlassApplications(onNavigate: (SettingsDestination) -> Uni
         SettingItem(if (installed == null) "正在读取已安装应用…" else "尚未安装受支持的应用", "")
     }
     groups.forEach { (category, apps) ->
-        SettingsSection(topLabel = category) {
-            apps.forEach { app ->
-                NavigationSettingItem(app.name, "", onClick = { onNavigate(app.destination) },
-                    leadingContent = { HomeAppIcon(app.packageName) })
+        if (category != RETIRED_CATEGORY) {
+            SettingsSection(topLabel = category) {
+                GlassApplicationRows(apps, onNavigate)
             }
         }
     }
     SettingsSection(topLabel = "更多有完整柔光玻璃的 APP") {
         NavigationSettingItem("F1Info", "", onClick = { context.openWebPage("https://github.com/AritxOnly/F1Info") })
         NavigationSettingItem("HyperPiliPlus", "", onClick = { context.openWebPage("https://github.com/AritxOnly/Hyper-PiliPlus") })
+    }
+    groups[RETIRED_CATEGORY]?.let { apps ->
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        SettingsSection {
+            SettingItem(
+                "$RETIRED_CATEGORY（${apps.size}）",
+                "新版应用已自带悬浮底栏",
+                onClick = { expanded = !expanded },
+                trailingContent = {
+                    Text(
+                        if (expanded) "收起" else "展开",
+                        color = MiuixTheme.colorScheme.primary,
+                        style = MiuixTheme.textStyles.body2,
+                    )
+                },
+            )
+            if (expanded) GlassApplicationRows(apps, onNavigate)
+        }
+    }
+}
+
+@Composable
+private fun GlassApplicationRows(apps: List<GlassApplication>, onNavigate: (SettingsDestination) -> Unit) {
+    apps.forEach { app ->
+        NavigationSettingItem(
+            app.name,
+            "",
+            onClick = { onNavigate(app.destination) },
+            leadingContent = { HomeAppIcon(app.packageName) },
+        )
     }
 }

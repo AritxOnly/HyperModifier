@@ -14,7 +14,7 @@ class FreshInstallDefaultsTest {
             assertFalse(settings.disableShadeGlassHooks)
             assertFalse(settings.settingsHomeEntryEnabled)
             assertFalse(settings.gestureHandleEnabled)
-            assertTrue(settings.xiaomiHealthFloatingNavigationEnabled)
+            assertFalse(settings.xiaomiHealthFloatingNavigationEnabled)
             assertTrue(settings.miMusicFloatingNavigationEnabled)
             assertFalse(settings.marketFloatingNavigationEnabled)
             assertTrue(settings.miHomeFloatingNavigationEnabled)

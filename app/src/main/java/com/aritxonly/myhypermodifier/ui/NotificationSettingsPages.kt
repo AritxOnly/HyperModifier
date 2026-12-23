@@ -566,16 +566,28 @@ internal fun HeadsUpGlassPresetDialog(
 }
 
 @Composable
+private fun RetiredNavigationNotice(lastVersion: String) {
+    SettingsSection {
+        SettingItem(
+            RETIRED_NAVIGATION,
+            "新版应用已自带悬浮底栏，建议关闭下方开关并使用官方底栏。模块适配仅为旧版保留，在新版中开启可能导致显示异常或闪退。",
+        )
+        SettingItem("最后适配版本", lastVersion)
+    }
+}
+
+@Composable
 internal fun XiaomiHealthSettingsPage(
     padding: PaddingValues,
     settings: ModifierSettings,
     update: (ModifierSettings) -> Unit,
     onScroll: (Float) -> Unit,
 ) = SettingsScrollPage(padding, onScroll) {
+    RetiredNavigationNotice("3.59.1")
     SettingsSection(topLabel = "小米运动健康") {
         SettingsSwitchItem(
             "柔光玻璃悬浮底栏",
-            "",
+            "默认关闭，首次开启后重启小米运动健康",
             settings.xiaomiHealthFloatingNavigationEnabled,
             { update(settings.copy(xiaomiHealthFloatingNavigationEnabled = it)) },
         )
@@ -595,12 +607,6 @@ internal fun XiaomiHealthSettingsPage(
                 !settings.xiaomiHealthMiuixIconsEnabled,
         )
     }
-    SettingsSection(topLabel = "兼容性") {
-        SettingItem(
-            "当前适配版本",
-            "3.59.1",
-        )
-    }
 }
 
 @Composable
@@ -610,7 +616,8 @@ internal fun MarketSettingsPage(
     update: (ModifierSettings) -> Unit,
     onScroll: (Float) -> Unit,
 ) = SettingsScrollPage(padding, onScroll) {
-    SettingsSection(topLabel = "应用商店 · 已有官方底栏方案") {
+    RetiredNavigationNotice("4.125.11")
+    SettingsSection(topLabel = "应用商店") {
         SettingsSwitchItem(
             "柔光玻璃悬浮底栏",
             "默认关闭，首次开启后重启应用商店",
@@ -652,12 +659,6 @@ internal fun MarketSettingsPage(
             settings.marketHideProfileTab,
             { update(settings.copy(marketHideProfileTab = it)) },
             enabled = settings.marketFloatingNavigationEnabled,
-        )
-    }
-    SettingsSection(topLabel = "兼容性") {
-        SettingItem(
-            "当前适配版本",
-            "4.125.11",
         )
     }
 }
