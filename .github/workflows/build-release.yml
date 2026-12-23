@@ -19,11 +19,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Use official Gradle distribution in CI
+      - name: Use CI-friendly Gradle distribution and Maven Central mirror
         shell: bash
         run: |
           sed -i 's|https\\://mirrors.cloud.tencent.com/gradle/|https\\://services.gradle.org/distributions/|g' gradle/wrapper/gradle-wrapper.properties
           sed -i 's|^networkTimeout=.*|networkTimeout=60000|' gradle/wrapper/gradle-wrapper.properties
+          sed -i 's|mavenCentral()|maven(url = "https://maven-central.storage-download.googleapis.com/maven2")\n        mavenCentral()|' settings.gradle.kts
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -49,10 +50,10 @@ jobs:
           echo "code=$source_code" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
 
       - name: Assemble installable debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
@@ -73,7 +74,7 @@ jobs:
         env:
           HYPERMODIFIER_KEY_ALIAS: ${{ secrets.HYPERMODIFIER_KEY_ALIAS }}
           HYPERMODIFIER_SIGNING_PASSWORD: ${{ secrets.HYPERMODIFIER_SIGNING_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" "-PhypermodifierStoreFile=$RUNNER_TEMP/hypermodifier.jks" "-PhypermodifierKeyAlias=$HYPERMODIFIER_KEY_ALIAS"
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" "-PhypermodifierStoreFile=$RUNNER_TEMP/hypermodifier.jks" "-PhypermodifierKeyAlias=$HYPERMODIFIER_KEY_ALIAS"
 
       - name: Verify and stage release assets
         if: ${{ env.HAS_SIGNING_KEY == 'true' }}
