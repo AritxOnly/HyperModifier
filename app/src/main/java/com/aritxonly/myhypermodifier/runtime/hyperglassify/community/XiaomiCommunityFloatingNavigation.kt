@@ -1,6 +1,7 @@
 package com.aritxonly.myhypermodifier
 
 import android.app.Activity
+import android.view.View
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.All
@@ -29,8 +30,15 @@ internal object XiaomiCommunityFloatingNavigation {
             showBadges = { ModuleSettings.xiaomiCommunityNavigationBadgesEnabled },
             fallbackIcon = ::communityMiuixIcon,
             iconScale = { 0.95f },
-            contentHostMethodName = "M0",
-            reservationViewMethodNames = setOf("M0", "l1"),
+            resolveContentHost = ::communityContentHost,
+            removeContentHostBottomMargin = true,
+            resolveReservationViews = { _, bar ->
+                // Keep the page host and pager full-height; the pager otherwise reserves 56dp.
+                listOfNotNull(
+                    communityViewById(bar, CONTENT_LAYOUT_ID),
+                    communityViewById(bar, PAGER_ID),
+                )
+            },
             trimNativeIconTransparentPadding = true,
             nativeRefreshIntervalMs = 100L,
             stableNavigationInset = true,
@@ -47,6 +55,19 @@ internal object XiaomiCommunityFloatingNavigation {
     @JvmStatic fun prepare(activity: Activity) = delegate.prepare(activity)
     @JvmStatic fun attach(activity: Activity) = delegate.attach(activity)
     @JvmStatic fun dispose(activity: Activity) = delegate.dispose(activity)
+}
+
+private const val CONTENT_LAYOUT_ID = "content_layout"
+private const val PAGER_ID = "pager"
+
+/** `M0()` is the native BottomNavView, not the page content; capture the themed page host. */
+private fun communityContentHost(bar: View): View? =
+    communityViewById(bar, CONTENT_LAYOUT_ID) ?: (bar.parent as? View)
+
+private fun communityViewById(anchor: View, resourceName: String): View? {
+    val id = anchor.resources.getIdentifier(resourceName, "id", anchor.context.packageName)
+    if (id == 0) return null
+    return anchor.rootView.findViewById(id)
 }
 
 private fun communityMiuixIcon(label: String, index: Int): ImageVector {

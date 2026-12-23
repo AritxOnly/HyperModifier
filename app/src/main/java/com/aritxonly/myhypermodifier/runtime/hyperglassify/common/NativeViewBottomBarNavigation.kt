@@ -93,6 +93,7 @@ internal data class NativeViewBottomBarTarget(
     val iconScale: () -> Float = { 1f },
     val contentHostMethodName: String? = null,
     val reservationViewMethodNames: Set<String> = emptySet(),
+    val resolveReservationViews: ((Activity, View) -> List<View>)? = null,
     val trimNativeIconTransparentPadding: Boolean = false,
     val resolveTabViews: ((View) -> List<View>)? = null,
     val resolveTabLabel: ((View, Int) -> String?)? = null,
@@ -1065,8 +1066,11 @@ private class NativeViewBottomBarHost private constructor(
                         val id = activity.resources.getIdentifier(name, "id", activity.packageName)
                         (bar.parent as? View)?.findViewById<View>(id)
                     }
-                val reservationViews = target.reservationViewMethodNames.mapNotNull { methodName ->
-                    activity.invokeNoArg(methodName) as? View
+                val reservationViews = buildList {
+                    target.reservationViewMethodNames.mapNotNullTo(this) { methodName ->
+                        activity.invokeNoArg(methodName) as? View
+                    }
+                    target.resolveReservationViews?.invoke(activity, bar)?.let(::addAll)
                 }.distinct()
                 NativeViewBottomBarHost(
                     activity,
