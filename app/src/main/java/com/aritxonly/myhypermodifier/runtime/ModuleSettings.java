@@ -198,6 +198,8 @@ final class ModuleSettings {
     static volatile boolean miHomeFloatingNavigationEnabled = ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean miHomeMiuixIconsEnabled = false;
     static volatile boolean miHomeNavigationBadgesEnabled = true;
+    static volatile int miHomeHiddenTabs;
+    static volatile boolean miHomeFloatingSelectionEnabled = true;
     static volatile boolean amapFloatingNavigationEnabled = ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean amapMiuixIconsEnabled = false;
     static volatile boolean amapMonochromeIconsEnabled = true;
@@ -794,6 +796,8 @@ final class ModuleSettings {
                     "mi_home_miuix_icons_enabled", false);
             miHomeNavigationBadgesEnabled = values.getBoolean(
                     "mi_home_navigation_badges_enabled", true);
+            miHomeHiddenTabs = values.getInt(MiHomeNavigationPolicy.HIDDEN_TABS_KEY, 0);
+            miHomeFloatingSelectionEnabled = values.getBoolean(MiHomeNavigationPolicy.FLOATING_SELECTION_KEY, true);
             amapFloatingNavigationEnabled = values.getBoolean(
                     "amap_floating_navigation_enabled", ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED);
             amapMiuixIconsEnabled = values.getBoolean(

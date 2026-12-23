@@ -140,6 +140,7 @@ internal class ViewBackdropSampler(
     private val continuousSampling: Boolean = false,
     private val captureAfterDraw: Boolean = false,
     private val pixelCopyRetryDelayMs: Long = PIXEL_COPY_RETRY_DELAY_MS,
+    private val sampleScale: Float = SAMPLE_SCALE,
     private val onSnapshotChanged: (ViewBackdropSnapshot?) -> Unit,
 ) : NavigationGlassObserver {
     private var materialBleed = NavigationGlassRuntime.paddingPx(source.resources.displayMetrics.density)
@@ -362,7 +363,7 @@ internal class ViewBackdropSampler(
             val contextGeneration = samplingContextGeneration
             hardwareInFlight = true
             try {
-                checkNotNull(hardwareCapture).capture(source, sourceRect, SAMPLE_SCALE) onCaptured@{ result ->
+                checkNotNull(hardwareCapture).capture(source, sourceRect, sampleScale) onCaptured@{ result ->
                     hardwareInFlight = false
                     if (disposed || !active) return@onCaptured
                     if (contextGeneration != samplingContextGeneration) {
@@ -432,12 +433,12 @@ internal class ViewBackdropSampler(
 
         lastCaptureStartedAt = now
         val bitmap = obtainBuffer(
-            max(1, (sourceRect.width() * SAMPLE_SCALE).roundToInt()),
-            max(1, (sourceRect.height() * SAMPLE_SCALE).roundToInt()),
+            max(1, (sourceRect.width() * sampleScale).roundToInt()),
+            max(1, (sourceRect.height() * sampleScale).roundToInt()),
         )
         val canvas = AndroidCanvas(bitmap)
         canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        canvas.scale(SAMPLE_SCALE, SAMPLE_SCALE)
+        canvas.scale(sampleScale, sampleScale)
         canvas.translate(-sourceRect.left.toFloat(), -sourceRect.top.toFloat())
         val excludedAlpha = excludedView?.alpha
         val revealedFallbacks = if (revealMiHomeMaterialCardFallbacks) {

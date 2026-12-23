@@ -675,27 +675,52 @@ internal fun MiHomeSettingsPage(
             "柔光玻璃悬浮底栏",
             "",
             settings.miHomeFloatingNavigationEnabled,
-            { update(settings.copy(miHomeFloatingNavigationEnabled = it)) },
+            { update(settings.copy(miHomeNavigation = settings.miHomeNavigation.copy(floatingNavigationEnabled = it))) },
         )
         SettingsSwitchItem(
             "使用系统风格图标",
             "",
             settings.miHomeMiuixIconsEnabled,
-            { update(settings.copy(miHomeMiuixIconsEnabled = it)) },
+            { update(settings.copy(miHomeNavigation = settings.miHomeNavigation.copy(miuixIconsEnabled = it))) },
             enabled = settings.miHomeFloatingNavigationEnabled,
         )
         SettingsSwitchItem(
             "显示底栏角标",
             "",
             settings.miHomeNavigationBadgesEnabled,
-            { update(settings.copy(miHomeNavigationBadgesEnabled = it)) },
+            { update(settings.copy(miHomeNavigation = settings.miHomeNavigation.copy(navigationBadgesEnabled = it))) },
             enabled = settings.miHomeFloatingNavigationEnabled,
         )
+        SettingsSwitchItem(
+            "多选操作栏悬浮",
+            "长按设备时，悬浮显示顶部选择栏和底部操作栏",
+            settings.miHomeFloatingSelectionEnabled,
+            { update(settings.copy(miHomeNavigation = settings.miHomeNavigation.copy(floatingSelectionEnabled = it))) },
+            enabled = settings.miHomeFloatingNavigationEnabled,
+        )
+    }
+    SettingsSection(topLabel = "显示底栏项目") {
+        val hidden = settings.miHomeHiddenTabs
+        val canHide = MiHomeTab.entries.count { hidden and it.bit == 0 } > 2
+        MiHomeTab.entries.forEach { tab ->
+            val shown = hidden and tab.bit == 0
+            SettingsSwitchItem(
+                tab.title,
+                "",
+                shown,
+                { show ->
+                    val mask = if (show) hidden and tab.bit.inv() else hidden or tab.bit
+                    update(settings.copy(miHomeNavigation = settings.miHomeNavigation.copy(hiddenTabs = mask)))
+                },
+                enabled = settings.miHomeFloatingNavigationEnabled && (!shown || canHide),
+            )
+        }
+        SettingItem("至少保留两项", "当前页面被隐藏时，切换到其他页面后生效。")
     }
     SettingsSection(topLabel = "兼容性") {
         SettingItem(
             "当前适配版本",
-            "11.8.605",
+            "11.10.703",
         )
     }
 }

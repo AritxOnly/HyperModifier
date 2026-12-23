@@ -194,6 +194,7 @@ internal object MiHomeFloatingNavigation {
 private data class MiHomeTabState(
     val label: String,
     val tag: String,
+    val destination: MiHomeTab?,
     val badge: Boolean,
     val icons: NativeTabIconPair?,
     val lottie: MiHomeLottieSpec?,
@@ -226,6 +227,7 @@ private data class MiHomeDrawableIconSpec(
 private data class MiHomeNavigationState(
     val tabs: List<MiHomeTabState> = emptyList(),
     val selectedIndex: Int = 0,
+    val hiddenTabs: Int = 0,
     val visible: Boolean = false,
     val navigationLiftDp: Float = 24f,
     val navigationInsetPx: Int = 0,
@@ -244,11 +246,18 @@ private class MiHomeNavigationHost private constructor(
     private var contextualActionBarVisible = false
     // 11.8.605 inflates the scene selection title/menu and card editor menu as ordinary Views.
     // They never dispatch Activity.onActionModeStarted and have no ActionBarContextView.
+    private val tabIdentities = mutableMapOf<Class<*>, MiHomeTabIdentity?>()
+    // 11.10.703 reuses eck on the ordinary MainPageTitleBar. Only the edit header
+    // pairs it with asn, including the zero-selection state ("请选择").
+    private val editTitleId = activity.resources.getIdentifier("eck", "id", activity.packageName)
+    private val editHeaderId = activity.resources.getIdentifier("asn", "id", activity.packageName)
+    private val owner = InjectedViewTreeOwner()
+    private val selectionBars = MiHomeSelectionBars(overlayParent, owner)
+    private var editorHeader: ViewGroup? = null
     private val contextualViewIds = setOf("eah", "caj", "ar3").mapNotNull { name ->
         activity.resources.getIdentifier(name, "id", activity.packageName).takeIf { it != 0 }
     }.toSet()
     private var backdropSnapshot by mutableStateOf<ViewBackdropSnapshot?>(null)
-    private val owner = InjectedViewTreeOwner()
     private val windowImmersion = InjectedBottomNavigationImmersion(activity)
     private val windowManager = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val composeView = ComposeView(activity)
@@ -301,8 +310,12 @@ private class MiHomeNavigationHost private constructor(
         sampler.onFrame()
         true
     }
+    // onResume precedes focus. A static page may not draw again after the refresh throttle.
+    private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener {
+        syncNativeState(force = true)
+    }
     private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-        val visible = overlayParent.hasVisibleContextualActionBar(contextualViewIds)
+        val visible = refreshContextualActionBar()
         if (contextualActionBarVisible != visible) {
             contextualActionBarVisible = visible
             syncNativeState(force = true)
@@ -353,11 +366,27 @@ private class MiHomeNavigationHost private constructor(
         composeView.addOnLayoutChangeListener(composeLayoutListener)
         overlayParent.viewTreeObserver.addOnPreDrawListener(preDrawListener)
         overlayParent.viewTreeObserver.addOnGlobalLayoutListener(globalLayoutListener)
-        contextualActionBarVisible = overlayParent.hasVisibleContextualActionBar(contextualViewIds)
+        overlayParent.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        contextualActionBarVisible = refreshContextualActionBar()
         syncNativeState()
         startupCaptureRunnables.forEachIndexed { index, runnable ->
             composeView.postDelayed(runnable, STARTUP_CAPTURE_DELAYS_MS[index])
         }
+    }
+
+    private fun refreshContextualActionBar(): Boolean {
+        val match = overlayParent.findContextualActionBar(contextualViewIds, editTitleId, editHeaderId)
+        editorHeader = if (match is TextView && match.id == editTitleId)
+            (match.parent as? ViewGroup)?.takeIf { it.id == editHeaderId } else null
+        updateSelectionBars()
+        return match != null
+    }
+
+    private fun updateSelectionBars() {
+        selectionBars.update(editorHeader?.takeIf {
+            ModuleSettings.moduleHooksEnabled && ModuleSettings.miHomeFloatingNavigationEnabled &&
+                ModuleSettings.miHomeFloatingSelectionEnabled
+        })
     }
 
     fun onTouchEvent(event: MotionEvent) = sampler.onTouchEvent(event)
@@ -375,10 +404,12 @@ private class MiHomeNavigationHost private constructor(
     fun setForeground(value: Boolean) {
         foreground = value
         if (value) sampler.invalidateSamplingContext()
-        syncNativeState()
+        syncNativeState(force = true)
     }
 
     fun dispose() {
+        selectionBars.clear()
+        editorHeader = null
         activeActionModes.clear()
         overlayAnchor.dispose()
         visibility.dispose()
@@ -390,6 +421,7 @@ private class MiHomeNavigationHost private constructor(
         if (overlayParent.viewTreeObserver.isAlive) {
             overlayParent.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
             overlayParent.viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutListener)
+            overlayParent.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
         }
         if (composeWindowAttached) {
             runCatching { windowManager.removeViewImmediate(composeView) }
@@ -472,6 +504,7 @@ private class MiHomeNavigationHost private constructor(
         if (!refreshPolicy.shouldRefresh(SystemClock.uptimeMillis(), force || state.tabs.isEmpty())) {
             return
         }
+        if (editorHeader != null) updateSelectionBars()
         val tabs = nativeTabViews()
         overlayAnchor.align(nativeTabLayout, tabs)
         val selected = runCatching {
@@ -487,6 +520,7 @@ private class MiHomeNavigationHost private constructor(
         }
         val next = MiHomeNavigationState(
             tabs = tabStates,
+            hiddenTabs = MiHomeTab.effectiveMask(ModuleSettings.miHomeHiddenTabs, tabStates) { it.destination },
             selectedIndex = selected,
             visible = foreground && ModuleSettings.moduleHooksEnabled && ModuleSettings.miHomeFloatingNavigationEnabled &&
                 activity.hasWindowFocus() &&
@@ -554,8 +588,13 @@ private class MiHomeNavigationHost private constructor(
         selected: Boolean,
         cachedIcon: MiHomeNativeIcon? = null,
     ): MiHomeTabState {
-        val label = (readField("mText") as? TextView)?.text?.toString().orEmpty()
-            .ifBlank { FALLBACK_LABELS.getOrElse(index) { "入口 ${index + 1}" } }
+        val text = (readField("mText") as? TextView)?.text?.toString().orEmpty()
+        val type = javaClass
+        if (!tabIdentities.containsKey(type)) {
+            tabIdentities[type] = runCatching { MiHomeTabIdentity(type) }.getOrNull()
+        }
+        val destination = MiHomeTab.resolve(tabIdentities[type]?.read(this), text)
+        val label = text.ifBlank { destination?.title ?: "入口 ${index + 1}" }
         val tag = readField("mViewTag")?.toString().orEmpty()
         val badge = runCatching {
             javaClass.getMethod("getShowPoint").invoke(this) as Boolean
@@ -564,6 +603,7 @@ private class MiHomeNavigationHost private constructor(
         return MiHomeTabState(
             label = label,
             tag = tag,
+            destination = destination,
             badge = ModuleSettings.miHomeNavigationBadgesEnabled && badge,
             icons = nativeIcon.icons,
             lottie = nativeIcon.lottie,
@@ -590,7 +630,6 @@ private class MiHomeNavigationHost private constructor(
     }
 
     companion object {
-        private val FALLBACK_LABELS = listOf("设备", "智能", "发现", "我的")
         private val STARTUP_CAPTURE_DELAYS_MS = longArrayOf(120L, 320L, 700L, 1_200L, 1_800L)
 
         fun create(activity: Activity): MiHomeNavigationHost? = runCatching {
@@ -704,7 +743,11 @@ private fun MiHomeNavigationContent(
     } else {
         Modifier.navigationBarsPadding()
     }
-    val items = state.tabs.mapIndexed { index, tab ->
+    // Keep native indices as keys for click routing, icon snapshots and external selection.
+    val items = state.tabs.mapIndexedNotNull { index, tab ->
+        if (index != state.selectedIndex && (tab.destination?.bit ?: 0) and state.hiddenTabs != 0) {
+            return@mapIndexedNotNull null
+        }
         val useMiuixIcons = ModuleSettings.miHomeMiuixIconsEnabled
         // Mi Home's glass navigation has one foreground-color contract. Keeping this fixed also
         // makes the Marketplace ImageView follow selected/unselected tint just like every tab.
@@ -807,12 +850,14 @@ private fun MiHomeNavigationContent(
 }
 
 private fun MiHomeTabState.isMarketplace(): Boolean {
+    if (destination != null) return destination == MiHomeTab.SHOP
     val identity = "$tag $label".lowercase()
     return identity.contains("discover") || identity.contains("shop") ||
         identity.contains("发现") || identity.contains("商城")
 }
 
 private fun MiHomeTabState.isSceneTab(): Boolean {
+    if (destination != null) return destination == MiHomeTab.SCENE
     val identity = "$tag $label".lowercase()
     return identity.contains("scene") || identity.contains("smart") ||
         identity.contains("智能") || identity.contains("场景")
@@ -848,7 +893,11 @@ private fun View.findDescendantByClassName(className: String): View? {
     return null
 }
 
-private fun View.hasVisibleContextualActionBar(contextualViewIds: Set<Int>): Boolean {
+private fun View.findContextualActionBar(
+    contextualViewIds: Set<Int>,
+    editTitleId: Int,
+    editHeaderId: Int,
+): View? {
     val name = javaClass.name
     val visible = isShown && alpha > 0f && width > 0 && height > 0
     if (visible && (
@@ -858,15 +907,19 @@ private fun View.hasVisibleContextualActionBar(contextualViewIds: Set<Int>): Boo
             name == MI_HOME_MICO_ACTION_MENU_CLASS ||
             name.endsWith("ActionBarContextView") ||
             name.endsWith("ActionModeView") ||
-            (this is TextView && MiHomeNavigationPolicy.isSelectionHeader(text))
+            (this is TextView && (
+                (editTitleId != 0 && editHeaderId != 0 && id == editTitleId &&
+                    (parent as? View)?.id == editHeaderId) ||
+                    MiHomeNavigationPolicy.isSelectionHeader(text)
+                ))
         )
-    ) return true
+    ) return this
     if (this is ViewGroup) {
         repeat(childCount) { index ->
-            if (getChildAt(index).hasVisibleContextualActionBar(contextualViewIds)) return true
+            getChildAt(index).findContextualActionBar(contextualViewIds, editTitleId, editHeaderId)?.let { return it }
         }
     }
-    return false
+    return null
 }
 
 private fun Any.readField(name: String): Any? {

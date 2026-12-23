@@ -8,6 +8,14 @@ import android.util.Log
 import io.github.libxposed.service.XposedService
 import java.util.UUID
 
+data class MiHomeNavigationSettings(
+    val floatingNavigationEnabled: Boolean = ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED,
+    val miuixIconsEnabled: Boolean = false,
+    val navigationBadgesEnabled: Boolean = true,
+    val hiddenTabs: Int = 0,
+    val floatingSelectionEnabled: Boolean = true,
+)
+
 data class ModifierSettings(
     val settingsHomeEntryEnabled: Boolean = false,
     val settingsModulesEntryEnabled: Boolean = false,
@@ -185,9 +193,7 @@ data class ModifierSettings(
     val marketHideGamesTab: Boolean = false,
     val marketHideRankingsTab: Boolean = false,
     val marketHideProfileTab: Boolean = false,
-    val miHomeFloatingNavigationEnabled: Boolean = ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED,
-    val miHomeMiuixIconsEnabled: Boolean = false,
-    val miHomeNavigationBadgesEnabled: Boolean = true,
+    val miHomeNavigation: MiHomeNavigationSettings = MiHomeNavigationSettings(),
     val amapFloatingNavigationEnabled: Boolean = ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED,
     val amapMiuixIconsEnabled: Boolean = false,
     val amapMonochromeIconsEnabled: Boolean = true,
@@ -273,7 +279,13 @@ data class ModifierSettings(
     val largeCoverMediaXml: String = "",
     val largeCoverMediaIslandXml: String = "",
     val standardMediaIslandXml: String = "",
-)
+) {
+    val miHomeFloatingNavigationEnabled: Boolean get() = miHomeNavigation.floatingNavigationEnabled
+    val miHomeMiuixIconsEnabled: Boolean get() = miHomeNavigation.miuixIconsEnabled
+    val miHomeNavigationBadgesEnabled: Boolean get() = miHomeNavigation.navigationBadgesEnabled
+    val miHomeHiddenTabs: Int get() = miHomeNavigation.hiddenTabs
+    val miHomeFloatingSelectionEnabled: Boolean get() = miHomeNavigation.floatingSelectionEnabled
+}
 
 /** Explicit presets keep reset behavior independent from persisted values and future migrations. */
 object ModifierSettingsPresets {
@@ -420,9 +432,13 @@ object ModifierSettingsPresets {
         marketHideGamesTab = false,
         marketHideRankingsTab = false,
         marketHideProfileTab = false,
-        miHomeFloatingNavigationEnabled = false,
-        miHomeMiuixIconsEnabled = false,
-        miHomeNavigationBadgesEnabled = false,
+        miHomeNavigation = MiHomeNavigationSettings(
+            floatingNavigationEnabled = false,
+            miuixIconsEnabled = false,
+            navigationBadgesEnabled = false,
+            hiddenTabs = 0,
+            floatingSelectionEnabled = false,
+        ),
         amapFloatingNavigationEnabled = false,
         amapMiuixIconsEnabled = false,
         amapMonochromeIconsEnabled = false,
@@ -1031,9 +1047,13 @@ object ModifierSettingsStore {
             marketHideGamesTab = prefs.getBoolean(KEY_MARKET_HIDE_GAMES_TAB, false),
             marketHideRankingsTab = prefs.getBoolean(KEY_MARKET_HIDE_RANKINGS_TAB, false),
             marketHideProfileTab = prefs.getBoolean(KEY_MARKET_HIDE_PROFILE_TAB, false),
-            miHomeFloatingNavigationEnabled = prefs.getBoolean(KEY_MI_HOME_FLOATING_NAVIGATION, ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED),
-            miHomeMiuixIconsEnabled = prefs.getBoolean(KEY_MI_HOME_MIUIX_ICONS, false),
-            miHomeNavigationBadgesEnabled = prefs.getBoolean(KEY_MI_HOME_NAVIGATION_BADGES, true),
+            miHomeNavigation = MiHomeNavigationSettings(
+                floatingNavigationEnabled = prefs.getBoolean(KEY_MI_HOME_FLOATING_NAVIGATION, ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED),
+                miuixIconsEnabled = prefs.getBoolean(KEY_MI_HOME_MIUIX_ICONS, false),
+                navigationBadgesEnabled = prefs.getBoolean(KEY_MI_HOME_NAVIGATION_BADGES, true),
+                hiddenTabs = prefs.getInt(MiHomeNavigationPolicy.HIDDEN_TABS_KEY, 0),
+                floatingSelectionEnabled = prefs.getBoolean(MiHomeNavigationPolicy.FLOATING_SELECTION_KEY, true),
+            ),
             amapFloatingNavigationEnabled = prefs.getBoolean(KEY_AMAP_FLOATING_NAVIGATION, ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED),
             amapMiuixIconsEnabled = prefs.getBoolean(KEY_AMAP_MIUIX_ICONS, false),
             amapMonochromeIconsEnabled = prefs.getBoolean(KEY_AMAP_MONOCHROME_ICONS, true),
@@ -1467,10 +1487,12 @@ object ModifierSettingsStore {
             .putBoolean(KEY_MARKET_HIDE_GAMES_TAB, value.marketHideGamesTab)
             .putBoolean(KEY_MARKET_HIDE_RANKINGS_TAB, value.marketHideRankingsTab)
             .putBoolean(KEY_MARKET_HIDE_PROFILE_TAB, value.marketHideProfileTab)
-            .putBoolean(KEY_MI_HOME_FLOATING_NAVIGATION, value.miHomeFloatingNavigationEnabled)
-            .putBoolean(KEY_MI_HOME_MIUIX_ICONS, value.miHomeMiuixIconsEnabled)
+            .putBoolean(KEY_MI_HOME_FLOATING_NAVIGATION, value.miHomeNavigation.floatingNavigationEnabled)
+            .putBoolean(KEY_MI_HOME_MIUIX_ICONS, value.miHomeNavigation.miuixIconsEnabled)
             .remove(KEY_MI_HOME_MONOCHROME_ICONS)
-            .putBoolean(KEY_MI_HOME_NAVIGATION_BADGES, value.miHomeNavigationBadgesEnabled)
+            .putBoolean(KEY_MI_HOME_NAVIGATION_BADGES, value.miHomeNavigation.navigationBadgesEnabled)
+            .putInt(MiHomeNavigationPolicy.HIDDEN_TABS_KEY, value.miHomeNavigation.hiddenTabs)
+            .putBoolean(MiHomeNavigationPolicy.FLOATING_SELECTION_KEY, value.miHomeNavigation.floatingSelectionEnabled)
             .putBoolean(KEY_AMAP_FLOATING_NAVIGATION, value.amapFloatingNavigationEnabled)
             .putBoolean(KEY_AMAP_MIUIX_ICONS, value.amapMiuixIconsEnabled)
             .putBoolean(KEY_AMAP_MONOCHROME_ICONS, value.amapMonochromeIconsEnabled)
@@ -1970,9 +1992,11 @@ object ModifierSettingsStore {
         putBoolean(KEY_MARKET_HIDE_GAMES_TAB, value.marketHideGamesTab)
         putBoolean(KEY_MARKET_HIDE_RANKINGS_TAB, value.marketHideRankingsTab)
         putBoolean(KEY_MARKET_HIDE_PROFILE_TAB, value.marketHideProfileTab)
-        putBoolean(KEY_MI_HOME_FLOATING_NAVIGATION, value.miHomeFloatingNavigationEnabled)
-        putBoolean(KEY_MI_HOME_MIUIX_ICONS, value.miHomeMiuixIconsEnabled)
-        putBoolean(KEY_MI_HOME_NAVIGATION_BADGES, value.miHomeNavigationBadgesEnabled)
+        putBoolean(KEY_MI_HOME_FLOATING_NAVIGATION, value.miHomeNavigation.floatingNavigationEnabled)
+        putBoolean(KEY_MI_HOME_MIUIX_ICONS, value.miHomeNavigation.miuixIconsEnabled)
+        putBoolean(KEY_MI_HOME_NAVIGATION_BADGES, value.miHomeNavigation.navigationBadgesEnabled)
+        putInt(MiHomeNavigationPolicy.HIDDEN_TABS_KEY, value.miHomeNavigation.hiddenTabs)
+        putBoolean(MiHomeNavigationPolicy.FLOATING_SELECTION_KEY, value.miHomeNavigation.floatingSelectionEnabled)
         putBoolean(KEY_AMAP_FLOATING_NAVIGATION, value.amapFloatingNavigationEnabled)
         putBoolean(KEY_AMAP_MIUIX_ICONS, value.amapMiuixIconsEnabled)
         putBoolean(KEY_AMAP_MONOCHROME_ICONS, value.amapMonochromeIconsEnabled)
