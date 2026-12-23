@@ -13,16 +13,26 @@ final class HyperMusicCoverDexSymbols {
     static final String MAIN = "Lcom/os4/musiccover/Main;";
     static final class Member {
         final String owner, name, descriptor;
-        Member(String owner, String name, String descriptor) {
-            this.owner = owner; this.name = name; this.descriptor = descriptor;
+        /** Static field holding the object whose value field this is, or null for direct fields. */
+        final Member carrier;
+        Member(String owner, String name, String descriptor) { this(owner, name, descriptor, null); }
+        Member(String owner, String name, String descriptor, Member carrier) {
+            this.owner = owner; this.name = name; this.descriptor = descriptor; this.carrier = carrier;
         }
-        public String toString() { return owner + "->" + name + (descriptor.startsWith("(") ? "" : ":") + descriptor; }
+        public String toString() {
+            return (carrier == null ? "" : carrier + " -> ") + owner + "->" + name
+                    + (descriptor.startsWith("(") ? "" : ":") + descriptor;
+        }
         public boolean equals(Object o) {
             if (!(o instanceof Member)) return false;
             Member m = (Member) o;
-            return owner.equals(m.owner) && name.equals(m.name) && descriptor.equals(m.descriptor);
+            return owner.equals(m.owner) && name.equals(m.name) && descriptor.equals(m.descriptor)
+                    && Objects.equals(carrier, m.carrier);
         }
-        public int hashCode() { return (owner.hashCode() * 31 + name.hashCode()) * 31 + descriptor.hashCode(); }
+        public int hashCode() {
+            int hash = (owner.hashCode() * 31 + name.hashCode()) * 31 + descriptor.hashCode();
+            return carrier == null ? hash : hash * 31 + carrier.hashCode();
+        }
     }
     final Map<String, Member> members = new LinkedHashMap<>();
     Member get(String role) throws IOException {
@@ -69,35 +79,50 @@ final class HyperMusicCoverDexSymbols {
         progress.retainAll(index.named(MAIN, "onClockReleased", "()V").fields(true, "F"));
         progress.removeIf(m -> MAIN.equals(m.owner));
         out.members.put("progress", one(progress, "card progress field"));
+        // HMC 0.9.50+ moved Settings.Int/Bool into static singleton objects with volatile
+        // instance value fields (sget-object -> iget). Older releases keep static fields.
         Set<Member> modes = new LinkedHashSet<>();
         for (Def method : index.methods(MAIN)) {
-            if (method.member.name.startsWith("lambda$static$")
-                    && method.strings().stream().anyMatch(s -> s.contains("notification bound mode=")))
-                modes.addAll(method.fields(false, "I"));
+            if (!method.member.name.startsWith("lambda$static$")
+                    || method.strings().stream().noneMatch(s -> s.contains("notification bound mode="))) continue;
+            for (Use use : method.uses()) {
+                if (!isRead(use.op) || use.member == null || !"I".equals(use.member.descriptor)
+                        || MAIN.equals(use.member.owner)) continue;
+                modes.add(accessor(method, use));
+            }
         }
-        modes.removeIf(m -> MAIN.equals(m.owner));
         Member mode = one(modes, "fingerprint avoidance");
         out.members.put("fpAvoid", mode);
+
+        Set<Member> scopes = new LinkedHashSet<>();
+        for (Def method : index.allMethods()) {
+            if (!method.isStatic() || !"(Ljava/lang/Object;)Z".equals(method.member.descriptor)) continue;
+            List<String> strings = method.strings();
+            if (strings.stream().anyMatch(s -> s.contains("mDozing"))
+                    && strings.stream().anyMatch(s -> s.contains("mKeyguardAuthen")))
+                scopes.add(method.member);
+        }
+        Member fodForKeyguard = one(scopes, "fingerprint keyguard scope");
+        out.members.put("fodForKeyguard", fodForKeyguard);
+
+        Set<Member> apply = new LinkedHashSet<>();
+        for (Def method : index.methods(fodForKeyguard.owner)) {
+            if (!method.isStatic() || !"()V".equals(method.member.descriptor)) continue;
+            if (method.calls("()V").stream().anyMatch(m -> "Landroid/view/View;".equals(m.owner)
+                    && ("invalidate".equals(m.name) || "postInvalidate".equals(m.name))))
+                apply.add(method.member);
+        }
+        Member applyHide = one(apply, "fingerprint redraw");
+        out.members.put("applyHide", applyHide);
+
+        Def applyDef = index.definition(applyHide);
         Set<Member> hide = new LinkedHashSet<>();
-        for (Def method : index.methods(mode.owner)) {
-            boolean afterLogAnchor = false;
-            for (Use use : method.uses()) {
-                if (use.string != null && use.string.contains("fingerprint setting read early: hide=")) afterLogAnchor = true;
-                if (afterLogAnchor && use.op == 0x63 && mode.owner.equals(use.member.owner)) hide.add(use.member);
-            }
+        for (Use use : applyDef.uses()) {
+            if (!isRead(use.op) || use.member == null || !"Z".equals(use.member.descriptor)) continue;
+            hide.add(accessor(applyDef, use));
         }
         Member hidden = one(hide, "hide fingerprint flag");
         out.members.put("hideFp", hidden);
-        Set<Member> apply = new LinkedHashSet<>(), forKeyguard = new LinkedHashSet<>();
-        for (Def method : index.methods(mode.owner)) {
-            if (!method.isStatic()) continue;
-            if ("(Ljava/lang/Object;)Z".equals(method.member.descriptor)) forKeyguard.add(method.member);
-            if ("()V".equals(method.member.descriptor) && method.fields(false, "Z").contains(hidden)
-                    && method.calls("()V").stream().anyMatch(m -> "Landroid/view/View;".equals(m.owner) && "invalidate".equals(m.name)))
-                apply.add(method.member);
-        }
-        out.members.put("applyHide", one(apply, "fingerprint redraw"));
-        out.members.put("fodForKeyguard", one(forKeyguard, "fingerprint keyguard scope"));
         Member raw = one(index.named(MAIN, "easeRaw", "()F").fields(false, "F"), "clock room raw");
         out.members.put("roomRaw", raw);
         Set<Member> room = new LinkedHashSet<>();
@@ -108,17 +133,55 @@ final class HyperMusicCoverDexSymbols {
         Member roomForRows = one(room, "roomForRows");
         out.members.put("roomForRows", roomForRows);
         Def roomDef = index.definition(roomForRows);
-        Set<Member> now = roomDef.calls("(F)F");
-        now.removeIf(m -> !raw.owner.equals(m.owner));
+        Set<Member> now = new LinkedHashSet<>();
+        for (Member call : roomDef.calls("(F)F")) if (raw.owner.equals(call.owner)) now.add(call);
+        if (now.size() > 1) {
+            // Recent HMC routes an override helper through the real roomForRowsNow method;
+            // keep the leaf target and drop the wrapper that delegates to it.
+            Set<Member> leaves = new LinkedHashSet<>();
+            for (Member candidate : now) {
+                boolean delegates = false;
+                for (Member nested : index.definition(candidate).calls("(F)F"))
+                    if (!candidate.equals(nested) && now.contains(nested)) { delegates = true; break; }
+                if (!delegates) leaves.add(candidate);
+            }
+            if (!leaves.isEmpty()) now.retainAll(leaves);
+        }
         out.members.put("roomForRowsNow", one(now, "roomForRowsNow"));
-        Set<Member> floats = roomDef.fields(true, "F");
-        floats.removeIf(m -> !raw.owner.equals(m.owner));
-        if (floats.size() != 3 || !floats.contains(raw)) throw new IOException("Unknown HMC room easing layout");
-        // The immediate/unobstructed branch writes raw then shown, and zeroes soft last.
-        floats.remove(raw);
-        Member shown = floats.iterator().next(); floats.remove(shown);
+        Member shown = null, soft = null;
+        Def clearDef = null;
+        for (Def method : index.methods(raw.owner)) {
+            if (!method.isStatic() || !"(F)V".equals(method.member.descriptor)) continue;
+            Set<Member> written = method.fields(true, "F");
+            written.removeIf(m -> !raw.owner.equals(m.owner));
+            if (written.size() != 3 || !written.contains(raw)
+                    || method.fields(true, "Z").stream().noneMatch(m -> raw.owner.equals(m.owner))) continue;
+            if (clearDef != null) { clearDef = null; break; }
+            clearDef = method;
+        }
+        if (clearDef != null) {
+            LinkedHashSet<Member> order = new LinkedHashSet<>();
+            for (Use use : clearDef.uses())
+                if (use.op >= 0x67 && use.op <= 0x6d && use.member != null
+                        && "F".equals(use.member.descriptor) && raw.owner.equals(use.member.owner))
+                    order.add(use.member);
+            if (order.size() == 3 && order.contains(raw)) {
+                order.remove(raw);
+                Iterator<Member> it = order.iterator();
+                shown = it.next(); soft = it.next();
+            } else clearDef = null;
+        }
+        if (clearDef == null) {
+            Set<Member> floats = roomDef.fields(true, "F");
+            floats.removeIf(m -> !raw.owner.equals(m.owner));
+            if (floats.size() != 3 || !floats.contains(raw)) throw new IOException("Unknown HMC room easing layout");
+            // The immediate/unobstructed branch writes raw then shown, and zeroes soft last.
+            floats.remove(raw);
+            Iterator<Member> it = floats.iterator();
+            shown = it.next(); soft = it.next();
+        }
         out.members.put("roomShown", shown);
-        out.members.put("roomSoft", one(floats, "room soft start"));
+        out.members.put("roomSoft", soft);
         Set<Member> callbacks = roomDef.fields(false, null);
         Set<Member> easing = new LinkedHashSet<>(), reassert = new LinkedHashSet<>();
         for (Member field : callbacks) {
@@ -144,10 +207,33 @@ final class HyperMusicCoverDexSymbols {
             out.members.put(role[0], new Member(MAIN, role[1], role[2]));
         validate(index, out); return out;
     }
+    private static boolean isRead(int op) { return (op >= 0x52 && op <= 0x58) || (op >= 0x60 && op <= 0x66); }
+    private static Member accessor(Def method, Use use) throws IOException {
+        Member field = use.member;
+        if (use.op >= 0x60 && use.op <= 0x66) return field;
+        // Instance field read: find the static singleton field of the same wrapper type
+        // loaded by the preceding sget-object in this method's field stream.
+        Member carrier = null;
+        List<Use> uses = method.uses();
+        int at = uses.indexOf(use);
+        for (int i = at - 1; i >= 0; i--) {
+            Use previous = uses.get(i);
+            if (previous.op == 0x62 && previous.member != null
+                    && field.owner.equals(previous.member.descriptor)
+                    && !MAIN.equals(previous.member.owner)) { carrier = previous.member; break; }
+        }
+        if (carrier == null) throw new IOException("HMC setting carrier missing for " + field);
+        return new Member(field.owner, field.name, field.descriptor, carrier);
+    }
     private static void validate(Index index, HyperMusicCoverDexSymbols symbols) throws IOException {
         for (Member m : symbols.members.values()) {
             if (m.descriptor.startsWith("(")) {
                 if (!index.definition(m).isStatic()) throw new IOException("HMC method not static: " + m);
+            } else if (m.carrier != null) {
+                index.requireStaticField(m.carrier);
+                if (!m.owner.equals(m.carrier.descriptor))
+                    throw new IOException("HMC setting carrier type mismatch: " + m);
+                index.requireInstanceField(m);
             } else index.requireStaticField(m);
         }
         index.requireStaticField(new Member(MAIN, "sContainer", "Landroid/view/View;"));
@@ -167,6 +253,12 @@ final class HyperMusicCoverDexSymbols {
                 if (dex.codes[i] > 0 && owner.equals(dex.methodOwner(i))) found.add(new Def(dex, i));
             return found;
         }
+        List<Def> allMethods() {
+            List<Def> found = new ArrayList<>();
+            for (Dex dex : dexes) for (int i = 0; i < dex.codes.length; i++)
+                if (dex.codes[i] > 0) found.add(new Def(dex, i));
+            return found;
+        }
         Def named(String owner, String name, String proto) throws IOException { return definition(new Member(owner, name, proto)); }
         Def definition(Member member) throws IOException {
             for (Def def : methods(member.owner)) if (def.member.equals(member)) return def;
@@ -174,10 +266,16 @@ final class HyperMusicCoverDexSymbols {
         }
         void requireStaticField(Member member) throws IOException {
             for (Dex dex : dexes) for (int i = 0; i < dex.fieldFlags.length; i++) {
-                if ((dex.fieldFlags[i] & 8) != 0 && member.owner.equals(dex.type(dex.u16(dex.fieldsAt + i * 8)))
-                        && member.equals(dex.field(i))) return;
+                if ((dex.fieldFlags[i] & 8) != 0 && member.equals(dex.field(i))) return;
             }
             throw new IOException("Missing static HMC field " + member);
+        }
+        void requireInstanceField(Member member) throws IOException {
+            Member field = new Member(member.owner, member.name, member.descriptor);
+            for (Dex dex : dexes) for (int i = 0; i < dex.fieldFlags.length; i++) {
+                if ((dex.fieldFlags[i] & 8) == 0 && field.equals(dex.field(i))) return;
+            }
+            throw new IOException("Missing instance HMC field " + member);
         }
         boolean implementsType(String owner, String type) {
             for (Dex dex : dexes) if (dex.interfaces.getOrDefault(owner, Collections.emptySet()).contains(type)) return true;
@@ -293,7 +391,7 @@ final class HyperMusicCoverDexSymbols {
                     else if (word == 0x200) width = 2 + u16(at + 2) * 4;
                     else if (word == 0x300) width = 4 + (int) (((long) u16(at + 2) * data.getInt(at + 4) + 1) / 2);
                     else throw new IllegalArgumentException("Unknown DEX payload");
-                } else if (op >= 0x60 && op <= 0x6d) result.add(new Use(op, field(u16(at + 2)), null));
+                } else if (op >= 0x52 && op <= 0x6d) result.add(new Use(op, field(u16(at + 2)), null));
                 else if ((op >= 0x6e && op <= 0x72) || (op >= 0x74 && op <= 0x78)) result.add(new Use(op, method(u16(at + 2)), null));
                 else if (op == 0x1a || op == 0x1b) result.add(new Use(op, null, string(op == 0x1a ? u16(at + 2) : data.getInt(at + 2))));
                 if (width <= 0 || (long) at + width * 2L > end) throw new IllegalArgumentException("Invalid DEX instruction span");

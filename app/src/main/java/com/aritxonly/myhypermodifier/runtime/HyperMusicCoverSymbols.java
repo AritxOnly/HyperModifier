@@ -43,6 +43,39 @@ final class HyperMusicCoverSymbols {
         HyperMusicCoverDexSymbols.Member member = member(symbols, role);
         return HyperMusicCoverAdapter.method(owner(main, member), member.name, result, args);
     }
+    static final class Setting {
+        private final Field carrier, value;
+        Setting(Field carrier, Field value) { this.carrier = carrier; this.value = value; }
+        int getInt() throws ReflectiveOperationException { return value.getInt(target()); }
+        boolean getBoolean() throws ReflectiveOperationException { return value.getBoolean(target()); }
+        private Object target() throws ReflectiveOperationException {
+            if (carrier == null) return null;
+            Object instance = carrier.get(null);
+            if (instance == null) throw new NoSuchFieldException("HMC setting carrier is null");
+            return instance;
+        }
+    }
+    static Setting setting(Class<?> main, HyperMusicCoverDexSymbols symbols, String role, Class<?> type)
+            throws ReflectiveOperationException {
+        HyperMusicCoverDexSymbols.Member member = member(symbols, role);
+        Class<?> owner = owner(main, member);
+        Field value = owner.getDeclaredField(member.name);
+        if (value.getType() != type || Modifier.isFinal(value.getModifiers()))
+            throw new NoSuchFieldException("HMC " + role + " type changed");
+        value.setAccessible(true);
+        if (member.carrier == null) {
+            if (!Modifier.isStatic(value.getModifiers()))
+                throw new NoSuchFieldException("HMC " + role + " is not static");
+            return new Setting(null, value);
+        }
+        if (Modifier.isStatic(value.getModifiers()))
+            throw new NoSuchFieldException("HMC " + role + " wrapper field is static");
+        Field carrier = owner(main, member.carrier).getDeclaredField(member.carrier.name);
+        if (carrier.getType() != owner || !Modifier.isStatic(carrier.getModifiers()))
+            throw new NoSuchFieldException("HMC " + role + " carrier changed");
+        carrier.setAccessible(true);
+        return new Setting(carrier, value);
+    }
     static Field field(Class<?> main, HyperMusicCoverDexSymbols symbols, String role, Class<?> type)
             throws ReflectiveOperationException {
         HyperMusicCoverDexSymbols.Member member = member(symbols, role);

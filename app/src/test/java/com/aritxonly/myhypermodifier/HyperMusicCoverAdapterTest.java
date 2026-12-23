@@ -34,8 +34,8 @@ public class HyperMusicCoverAdapterTest {
         q.a = false;
         assertFalse(adapter.bool(adapter.clockHeld));
         q.a = true;
-        assertEquals(2, adapter.fpAvoid.getInt(null));
-        assertTrue(adapter.hideFp.getBoolean(null));
+        assertEquals(2, adapter.fpAvoid.getInt());
+        assertTrue(adapter.hideFp.getBoolean());
         assertEquals(Float.valueOf(700f), adapter.holdY.get(null));
     }
     @Test public void missingOrChangedRetainedInterfaceIsRejected() {
@@ -69,9 +69,42 @@ public class HyperMusicCoverAdapterTest {
         RenamedHelper.p = .25f;
         assertEquals(.25f, adapter.progress(), 0f);
         RenamedHelper.p = .75f;
-        assertEquals(2, adapter.fpAvoid.getInt(null));
-        assertTrue(adapter.hideFp.getBoolean(null));
+        assertEquals(2, adapter.fpAvoid.getInt());
+        assertTrue(adapter.hideFp.getBoolean());
         assertEquals(RenamedHelper.class, adapter.applyHide.getDeclaringClass());
+    }
+    static class RenamedIntSetting { volatile int value = 2; }
+    static class RenamedBoolSetting { volatile boolean value = true; }
+    static class RenamedSettings {
+        static final RenamedIntSetting fp = new RenamedIntSetting();
+        static final RenamedBoolSetting hide = new RenamedBoolSetting();
+    }
+    @Test public void wrappedSettingsReadVolatileInstanceFieldsThroughStaticCarrier() throws Exception {
+        HyperMusicCoverDexSymbols symbols = splitSymbols();
+        String intOwner = descriptor(RenamedIntSetting.class);
+        String boolOwner = descriptor(RenamedBoolSetting.class);
+        String holder = descriptor(RenamedSettings.class);
+        symbols.members.put("fpAvoid", new HyperMusicCoverDexSymbols.Member(intOwner, "value", "I",
+                new HyperMusicCoverDexSymbols.Member(holder, "fp", intOwner)));
+        symbols.members.put("hideFp", new HyperMusicCoverDexSymbols.Member(boolOwner, "value", "Z",
+                new HyperMusicCoverDexSymbols.Member(holder, "hide", boolOwner)));
+        HyperMusicCoverAdapter adapter = new HyperMusicCoverAdapter(RetainedMain.class, symbols);
+        assertEquals(2, adapter.fpAvoid.getInt());
+        assertTrue(adapter.hideFp.getBoolean());
+        RenamedSettings.fp.value = 0;
+        RenamedSettings.hide.value = false;
+        assertEquals(0, adapter.fpAvoid.getInt());
+        assertFalse(adapter.hideFp.getBoolean());
+        RenamedSettings.fp.value = 2;
+        RenamedSettings.hide.value = true;
+    }
+    @Test public void wrappedSettingRejectsWrongCarrierType() {
+        HyperMusicCoverDexSymbols symbols = splitSymbols();
+        String intOwner = descriptor(RenamedIntSetting.class);
+        String holder = descriptor(RenamedSettings.class);
+        symbols.members.put("fpAvoid", new HyperMusicCoverDexSymbols.Member(intOwner, "value", "I",
+                new HyperMusicCoverDexSymbols.Member(holder, "hide", intOwner)));
+        assertThrows(NoSuchFieldException.class, () -> new HyperMusicCoverAdapter(RetainedMain.class, symbols));
     }
     @Test public void resolvedFieldWithWrongTypeIsRejected() {
         HyperMusicCoverDexSymbols symbols = splitSymbols();

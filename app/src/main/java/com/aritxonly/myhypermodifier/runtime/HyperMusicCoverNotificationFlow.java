@@ -18,8 +18,11 @@ final class HyperMusicCoverNotificationFlow {
     private int lastMode = Integer.MIN_VALUE;
     private String lastInputs;
     private final String flowPackage;
+    private final boolean requested;
 
-    HyperMusicCoverNotificationFlow(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
+    HyperMusicCoverNotificationFlow(XposedModule module, ClassLoader loader, boolean requested)
+            throws ReflectiveOperationException {
+        this.requested = requested;
         Class<?> transform = findTransform(loader);
         Class<?> combined = loader.loadClass(transform.getName().substring(0, transform.getName().length() - 2));
         Class<?> flow = null;
@@ -102,7 +105,8 @@ final class HyperMusicCoverNotificationFlow {
     }
     private synchronized Object[] attach(Object factory) throws ReflectiveOperationException {
         ModuleSettings.ensureLoaded();
-        if (!ModuleSettings.hmcExpandedFingerprint && !attached.containsKey(factory)) return null;
+        boolean wanted = ModuleSettings.isLoaded() ? HyperMusicCoverExtensions.enabled() : requested;
+        if (!wanted && !attached.containsKey(factory)) return null;
         for (Field field : factory.getClass().getDeclaredFields()) {
             if (!field.getType().isArray() || !field.getType().getComponentType().isInterface()) continue;
             field.setAccessible(true);

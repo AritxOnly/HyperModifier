@@ -602,6 +602,10 @@ public final class MyHyperModifier extends XposedModule {
             if (SYSTEM_UI.equals(packageName)) {
                 installSafely(packageName, "插件加载器", () ->
                         pluginHooks().installSystemUiPluginLoaderFactoryHook(param.getClassLoader()));
+                if (hmcExtensionRequested()) {
+                    installSafely(packageName, "HMC 通知 Flow", () ->
+                            HyperMusicCoverExtensions.installNotificationFlow(this, param.getClassLoader(), true));
+                }
                 scheduleDeferredSystemUiHooks(param.getClassLoader());
             } else if (SYSTEM_UI_PLUGIN.equals(packageName)) {
                 installSafely(packageName, "控制中心圆角", () ->
@@ -680,7 +684,25 @@ public final class MyHyperModifier extends XposedModule {
         if (classLoader == null || !EARLY_SYSTEM_UI_HOOKS_INSTALLED.compareAndSet(false, true)) return;
         installSafely(SYSTEM_UI, "插件加载器", () ->
                 pluginHooks().installSystemUiPluginLoaderFactoryHook(classLoader));
+        // Only HMC's notification combine hooks need the pre-collection window; the rest of
+        // the SystemUI installer remains deferred to avoid startup class-load callback ANR.
+        if (hmcExtensionRequested()) {
+            installSafely(SYSTEM_UI, "HMC 通知 Flow", () ->
+                    HyperMusicCoverExtensions.installNotificationFlow(this, classLoader, true));
+        }
         scheduleDeferredSystemUiHooks(classLoader);
+    }
+
+    private boolean hmcExtensionRequested() {
+        if (ModuleSettings.isLoaded()) return HyperMusicCoverExtensions.enabled();
+        try {
+            android.content.SharedPreferences preferences = getRemotePreferences("modifier_settings");
+            return preferences != null
+                    && (preferences.getBoolean("hmc_expanded_fingerprint", false)
+                    || preferences.getBoolean("hmc_clock_font_height_enabled", false));
+        } catch (RuntimeException error) {
+            return false;
+        }
     }
 
     private void startEarlyPluginHooks(ClassLoader classLoader) {
