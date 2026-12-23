@@ -10,7 +10,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      HAS_SIGNING_KEY: ${{ secrets.HYPERMODIFIER_KEYSTORE_BASE64 != '' }}
+      HAS_SIGNING_KEY: ${{ secrets.HYPERMODIFIER_KEYSTORE_BASE64 != '' && secrets.HYPERMODIFIER_KEY_ALIAS != '' && secrets.HYPERMODIFIER_SIGNING_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -19,7 +19,21 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Use official Gradle distribution in CI
+        shell: bash
+        run: |
+          sed -i 's|https\\://mirrors.cloud.tencent.com/gradle/|https\\://services.gradle.org/distributions/|g' gradle/wrapper/gradle-wrapper.properties
+          sed -i 's|^networkTimeout=.*|networkTimeout=60000|' gradle/wrapper/gradle-wrapper.properties
+
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          sdkmanager_bin="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -n "$sdkmanager_bin" ]; then
+            yes | "$sdkmanager_bin" --licenses > /dev/null || true
+          fi
 
       - name: Read project version
         id: version
@@ -28,16 +42,22 @@ jobs:
           source_name=$(sed -n 's/^[[:space:]]*versionName = "\([0-9.]*\)"/\1/p' app/build.gradle.kts | head -n 1)
           source_code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)
           test -n "$source_name" && test -n "$source_code"
+          if [ "${HAS_SIGNING_KEY}" = "true" ]; then
+            test -f "RELEASE_NOTES_v${source_name}.md"
+          fi
           echo "name=$source_name" >> "$GITHUB_OUTPUT"
           echo "code=$source_code" >> "$GITHUB_OUTPUT"
 
-      - name: Assemble installable debug APK
-        run: ./gradlew assembleDebug
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
 
-      - name: Upload APK artifact
+      - name: Assemble installable debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
+
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperModifier-v${{ steps.version.outputs.name }}
+          name: HyperModifier-v${{ steps.version.outputs.name }}-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       # Add these repository secrets to publish an installable release:
@@ -46,13 +66,40 @@ jobs:
         if: ${{ env.HAS_SIGNING_KEY == 'true' }}
         env:
           HYPERMODIFIER_KEYSTORE_BASE64: ${{ secrets.HYPERMODIFIER_KEYSTORE_BASE64 }}
-        run: echo "$HYPERMODIFIER_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/hypermodifier.jks"
+        run: printf '%s' "$HYPERMODIFIER_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/hypermodifier.jks"
 
       - name: Assemble signed release APK
         if: ${{ env.HAS_SIGNING_KEY == 'true' }}
         env:
+          HYPERMODIFIER_KEY_ALIAS: ${{ secrets.HYPERMODIFIER_KEY_ALIAS }}
           HYPERMODIFIER_SIGNING_PASSWORD: ${{ secrets.HYPERMODIFIER_SIGNING_PASSWORD }}
-        run: ./gradlew assembleRelease -PhypermodifierStoreFile="$RUNNER_TEMP/hypermodifier.jks" -PhypermodifierKeyAlias=${{ secrets.HYPERMODIFIER_KEY_ALIAS }}
+        run: ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" "-PhypermodifierStoreFile=$RUNNER_TEMP/hypermodifier.jks" "-PhypermodifierKeyAlias=$HYPERMODIFIER_KEY_ALIAS"
+
+      - name: Verify and stage release assets
+        if: ${{ env.HAS_SIGNING_KEY == 'true' }}
+        shell: bash
+        run: |
+          apk_src="app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk_src"
+          apksigner_bin="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$apksigner_bin" ]; then
+            "$apksigner_bin" verify --verbose "$apk_src"
+          fi
+          stage_dir="build/release-assets"
+          apk_name="HyperModifier-v${{ steps.version.outputs.name }}-release.apk"
+          mkdir -p "$stage_dir"
+          cp "$apk_src" "$stage_dir/$apk_name"
+          (cd "$stage_dir" && sha256sum "$apk_name" > SHA256SUMS.txt)
+          cat "$stage_dir/SHA256SUMS.txt"
+
+      - name: Upload release APK artifact
+        if: ${{ env.HAS_SIGNING_KEY == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperModifier-v${{ steps.version.outputs.name }}-release
+          path: |
+            build/release-assets/HyperModifier-v${{ steps.version.outputs.name }}-release.apk
+            build/release-assets/SHA256SUMS.txt
 
       - name: Publish GitHub Release
         if: ${{ env.HAS_SIGNING_KEY == 'true' }}
@@ -61,4 +108,6 @@ jobs:
           tag_name: v${{ steps.version.outputs.name }}
           name: HyperModifier v${{ steps.version.outputs.name }}
           body_path: RELEASE_NOTES_v${{ steps.version.outputs.name }}.md
-          files: app/build/outputs/apk/release/app-release.apk
+          files: |
+            build/release-assets/HyperModifier-v${{ steps.version.outputs.name }}-release.apk
+            build/release-assets/SHA256SUMS.txt
