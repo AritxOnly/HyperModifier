@@ -193,6 +193,12 @@ public final class MyHyperModifier extends XposedModule {
                     () -> KuaishouHooks.install(this, param.getDefaultClassLoader(), packageName));
             return;
         }
+        if (XhsHooks.isTarget(packageName)) {
+            if (!packageName.equals(Application.getProcessName())) return;
+            installSafely(packageName, "小红书悬浮底栏提前注入",
+                    () -> XhsHooks.install(this, param.getDefaultClassLoader(), packageName));
+            return;
+        }
         if (ModuleScopePackage.QQ_MUSIC.equals(packageName)) {
             if (!packageName.equals(Application.getProcessName())) return;
             installSafely(packageName, "QQ音乐悬浮底栏提前注入",
@@ -433,6 +439,20 @@ public final class MyHyperModifier extends XposedModule {
                 HookDiagnostics.ready(packageName);
             } catch (Throwable error) {
                 HookDiagnostics.failure(packageName, "快手悬浮底栏注入", error);
+            }
+            return;
+        }
+        if (XhsHooks.isTarget(packageName)) {
+            if (!packageName.equals(Application.getProcessName())) return;
+            try {
+                ModuleSettings.setRemotePreferences(getRemotePreferences("modifier_settings"));
+                ModuleSettings.ensureLoaded();
+                if (!ModuleSettings.moduleHooksEnabled) return;
+                installSafely(packageName, "小红书柔光底栏",
+                        () -> XhsHooks.install(this, param.getClassLoader(), packageName));
+                HookDiagnostics.ready(packageName);
+            } catch (Throwable error) {
+                HookDiagnostics.failure(packageName, "小红书悬浮底栏注入", error);
             }
             return;
         }

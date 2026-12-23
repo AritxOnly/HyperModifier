@@ -216,6 +216,8 @@ final class ModuleSettings {
             ModuleDefaultValues.KUAISHOU_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean kuaishouLiteFloatingNavigationEnabled =
             ModuleDefaultValues.KUAISHOU_LITE_FLOATING_NAVIGATION_ENABLED;
+    static volatile boolean xhsFloatingNavigationEnabled =
+            ModuleDefaultValues.XHS_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean weChatFloatingNavigationEnabled =
             ModuleDefaultValues.WECHAT_FLOATING_NAVIGATION_ENABLED;
     static volatile boolean weChatNavigationBadgesEnabled = true;
@@ -817,6 +819,9 @@ final class ModuleSettings {
             kuaishouLiteFloatingNavigationEnabled = values.getBoolean(
                     "kuaishou_lite_floating_navigation_enabled",
                     ModuleDefaultValues.KUAISHOU_LITE_FLOATING_NAVIGATION_ENABLED);
+            xhsFloatingNavigationEnabled = values.getBoolean(
+                    "xhs_floating_navigation_enabled",
+                    ModuleDefaultValues.XHS_FLOATING_NAVIGATION_ENABLED);
             weChatFloatingNavigationEnabled = values.getBoolean(
                     "wechat_floating_navigation_enabled",
                     ModuleDefaultValues.WECHAT_FLOATING_NAVIGATION_ENABLED);

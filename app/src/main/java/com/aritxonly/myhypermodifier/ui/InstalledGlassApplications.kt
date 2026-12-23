@@ -21,6 +21,7 @@ private val glassApplications = listOf(
     GlassApplication("音乐与视频", "抖音极速版", ModuleScopePackage.DOUYIN_LITE, SettingsDestination.DouyinLite),
     GlassApplication("音乐与视频", "快手", ModuleScopePackage.KUAISHOU, SettingsDestination.Kuaishou),
     GlassApplication("音乐与视频", "快手极速版", ModuleScopePackage.KUAISHOU_LITE, SettingsDestination.KuaishouLite),
+    GlassApplication("社交与社区", "小红书", ModuleScopePackage.XHS, SettingsDestination.Xiaohongshu),
     GlassApplication("社交与社区", "微信", ModuleScopePackage.WECHAT, SettingsDestination.Wechat),
     GlassApplication("社交与社区", "QQ", ModuleScopePackage.QQ, SettingsDestination.QQ),
     GlassApplication("社交与社区", "小米社区", ModuleScopePackage.XIAOMI_COMMUNITY, SettingsDestination.XiaomiCommunity),
