@@ -28,7 +28,7 @@ internal object MusicNavigationTargets {
     @JvmStatic
     fun delegate(): MusicNavigationDelegate = delegate
 
-    private fun createTarget() = NativeViewBottomBarTarget(
+    internal fun createTarget() = NativeViewBottomBarTarget(
         logName = "Xiaomi Music",
         testedVersion = "4.48.0.1",
         // The shared host falls back to class-name matching when the resolver rejects a bar.
@@ -60,6 +60,7 @@ internal object MusicNavigationTargets {
         sampleBackdropOnSourceFrame = true,
         useHardwareBackdrop = true,
         pixelCopyRetryDelayMs = 800L,
+        stableNavigationInset = true,
         lateAttachWindowMs = 30_000L,
         manageWindowImmersion = false,
         bottomEdgeMask = false,

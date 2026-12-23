@@ -150,6 +150,7 @@ internal class NativeTabIconSnapshotter(
         val dark = (resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val stripCutout = shouldStripBackgroundCutout(pixels, dark)
 
         pixels.indices.forEach { index ->
             val color = pixels[index]
@@ -158,19 +159,23 @@ internal class NativeTabIconSnapshotter(
                 pixels[index] = 0
                 return@forEach
             }
-            val red = color shr 16 and 0xff
-            val green = color shr 8 and 0xff
-            val blue = color and 0xff
-            val maximum = maxOf(red, green, blue)
-            val minimum = minOf(red, green, blue)
-            val neutral = maximum - minimum <= MAX_NEUTRAL_CHANNEL_DELTA
-            val luminance = (red * 299 + green * 587 + blue * 114) / 1000f
-            val topologyAlpha = when {
-                !neutral -> 1f
-                dark -> ((luminance - DARK_CUTOUT_LUMINANCE) /
-                    (DARK_FOREGROUND_LUMINANCE - DARK_CUTOUT_LUMINANCE)).coerceIn(0f, 1f)
-                else -> ((LIGHT_CUTOUT_LUMINANCE - luminance) /
-                    (LIGHT_CUTOUT_LUMINANCE - LIGHT_FOREGROUND_LUMINANCE)).coerceIn(0f, 1f)
+            val topologyAlpha = if (!stripCutout) {
+                1f
+            } else {
+                val red = color shr 16 and 0xff
+                val green = color shr 8 and 0xff
+                val blue = color and 0xff
+                val maximum = maxOf(red, green, blue)
+                val minimum = minOf(red, green, blue)
+                val neutral = maximum - minimum <= MAX_NEUTRAL_CHANNEL_DELTA
+                val luminance = (red * 299 + green * 587 + blue * 114) / 1000f
+                when {
+                    !neutral -> 1f
+                    dark -> ((luminance - DARK_CUTOUT_LUMINANCE) /
+                        (DARK_FOREGROUND_LUMINANCE - DARK_CUTOUT_LUMINANCE)).coerceIn(0f, 1f)
+                    else -> ((LIGHT_CUTOUT_LUMINANCE - luminance) /
+                        (LIGHT_CUTOUT_LUMINANCE - LIGHT_FOREGROUND_LUMINANCE)).coerceIn(0f, 1f)
+                }
             }
             val normalizedAlpha = (sourceAlpha * 255f / maxAlpha * topologyAlpha)
                 .roundToInt()
@@ -178,6 +183,27 @@ internal class NativeTabIconSnapshotter(
             pixels[index] = normalizedAlpha shl 24
         }
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Background-cutout stripping only applies when the icon actually contains foreground pixels
+     * matching the system theme polarity. Dark sub-pages inside a light-theme system (e.g.
+     * Xiaomi Music's immersive quick-play feed) switch native tab icons to pure white on
+     * transparent; stripping high-luminance neutral pixels would erase the entire icon.
+     */
+    internal fun shouldStripBackgroundCutout(pixels: IntArray, dark: Boolean): Boolean {
+        for (color in pixels) {
+            if (color ushr 24 == 0) continue
+            val red = color shr 16 and 0xff
+            val green = color shr 8 and 0xff
+            val blue = color and 0xff
+            val neutral = maxOf(red, green, blue) - minOf(red, green, blue) <= MAX_NEUTRAL_CHANNEL_DELTA
+            if (!neutral) return true
+            val luminance = (red * 299 + green * 587 + blue * 114) / 1000f
+            if (dark && luminance >= DARK_FOREGROUND_LUMINANCE) return true
+            if (!dark && luminance <= LIGHT_FOREGROUND_LUMINANCE) return true
+        }
+        return false
     }
 
     private data class RenderedIcon(

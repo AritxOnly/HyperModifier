@@ -91,6 +91,7 @@ internal object SocialNavigationTargets {
         val workMode = LargeScreenDevicePolicy.currentMode()
         val largeScreen = workMode != LargeScreenDevicePolicy.PHONE
         val compactQqTabletDock = qqUsesCompactTabletDock(workMode, spec.kind)
+        var cachedQqBar: WeakReference<View>? = null
         return NativeViewBottomBarTarget(
             logName = spec.logName,
             testedVersion = spec.testedVersion,
@@ -108,12 +109,15 @@ internal object SocialNavigationTargets {
             tabClassNames = emptySet(),
             resolveBottomBar = { root ->
                 when (spec.kind) {
-                    SocialNavigationKind.QQ -> findQQTabWidget(root)
+                    SocialNavigationKind.QQ -> findQQTabWidget(root)?.also {
+                        cachedQqBar = WeakReference(it)
+                    }
                     SocialNavigationKind.WeChat -> null
                 }
             },
             resolveNativeChromeShells = { bar ->
                 if (spec.kind == SocialNavigationKind.QQ) {
+                    cachedQqBar = WeakReference(bar)
                     qqNavigationChromeShells(bar)
                 } else {
                     emptyList()
@@ -125,6 +129,23 @@ internal object SocialNavigationTargets {
                 } else {
                     null
                 }
+            },
+            resolveContentBottomReservations = if (spec.kind == SocialNavigationKind.QQ) {
+                { overlayParent ->
+                    val bar = cachedQqBar?.get()
+                        ?.takeIf { it.isAttachedToWindow && it.rootView === overlayParent }
+                        ?: findQQTabWidget(overlayParent)?.also { cachedQqBar = WeakReference(it) }
+                    if (bar != null) {
+                        findQQContentBottomReservations(
+                            bar = bar,
+                            includeAncestors = !largeScreen,
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+            } else {
+                null
             },
             fallbackLabels = fallbackLabels,
             enabled = {
@@ -199,8 +220,10 @@ internal object SocialNavigationTargets {
             pixelCopyRetryDelayMs = 1_000L,
             stableNavigationInset = true,
             lateAttachWindowMs = 30_000L,
-            // QQ gesture-area transparency has its own opt-in and window owner.
-            manageWindowImmersion = false,
+            // Foldable QQ gesture-area transparency has its own opt-in and window owner because
+            // split-screen AIO shares the window. Phone QQ is single-pane and restores flags when
+            // the bottom bar hides on chat entry.
+            manageWindowImmersion = spec.kind == SocialNavigationKind.QQ && !largeScreen,
             // The application-panel window can briefly move focus away from its own Activity.
             // Lifecycle foreground state already prevents this overlay from living over another
             // app, so consulting Activity.hasWindowFocus() makes the new QQ panel hide itself.
@@ -465,34 +488,49 @@ internal fun findQQTabWidget(root: View): View? {
 }
 
 /**
- * QQ wraps the actual tab implementation in a compact single-child chrome container. Hiding only
- * the inner QUIPageTabBar leaves that wrapper's light background visible on light pages.
+ * QQ wraps the actual tab implementation in a compact single-child chrome container and mounts
+ * a sibling QQBlurViewWrapper (and optional 1px tab divider) inside DragFrameLayout. The blur
+ * wrapper can start GONE or with a different height from QQTabWidget while QUINavigationBarImmersiveHelper
+ * adjusts them asynchronously, so match it by sibling relationship rather than exact height.
  */
-private fun qqNavigationChromeShells(bar: View): List<View> {
+internal fun qqNavigationChromeShells(bar: View): List<View> {
     val barHeight = bar.height.takeIf { it > 0 } ?: return emptyList()
     val density = bar.resources.displayMetrics.density
     val maximumHeight = barHeight + (24f * density).toInt()
     val minimumWidth = (bar.width * 0.8f).toInt().coerceAtLeast(1)
+    val maximumDividerHeight = (2f * density).roundToInt().coerceAtLeast(2)
+    val dividerTolerancePx = (8f * density).roundToInt()
+    val barLocation = IntArray(2)
+    bar.getLocationOnScreen(barLocation)
+    val barTop = barLocation[1]
+    val barBottom = barTop + barHeight
     val parent = bar.parent as? ViewGroup
-    val siblingBlurWrappers = if (parent == null) {
+    val siblingChrome = if (parent == null) {
         emptyList()
     } else {
+        val location = IntArray(2)
         buildList {
             repeat(parent.childCount) { index ->
                 val sibling = parent.getChildAt(index)
-                if (sibling !== bar &&
-                    generateSequence(sibling.javaClass as Class<*>?) { it.superclass }
-                        .any { it.name == "com.tencent.qui.quiblurview.QQBlurViewWrapper" } &&
-                    sibling.width == bar.width &&
-                    sibling.height == bar.height
-                ) {
+                if (sibling === bar) return@repeat
+                if (sibling.isQQBlurViewWrapper()) {
                     add(sibling)
+                    return@repeat
+                }
+                if (sibling !is ViewGroup &&
+                    sibling.width >= minimumWidth &&
+                    sibling.height in 1..maximumDividerHeight
+                ) {
+                    sibling.getLocationOnScreen(location)
+                    if (location[1] in (barTop - dividerTolerancePx)..barBottom) {
+                        add(sibling)
+                    }
                 }
             }
         }
     }
     val compactShells = compactNativeChromeShells(bar)
-    return (siblingBlurWrappers + compactShells + buildList {
+    return (siblingChrome + compactShells + buildList {
         var candidate = bar.parent as? View
         repeat(3) {
             val group = candidate as? ViewGroup ?: return@buildList
@@ -509,6 +547,99 @@ private fun qqNavigationChromeShells(bar: View): List<View> {
         }
     }).distinct()
 }
+
+/**
+ * Finds QQ layout containers that reserve fixed bottom padding/margin for the native bottom bar
+ * or gesture area (e.g. FrameFragment's tabcontent/ViewPager2 or Leba's clipping header frame),
+ * while preserving scrollable lists' clipToPadding=false end clearance.
+ */
+internal fun findQQContentBottomReservations(
+    bar: View,
+    includeAncestors: Boolean,
+): List<View> {
+    val parent = bar.parent as? ViewGroup ?: return emptyList()
+    val barWidth = bar.width.takeIf { it > 0 } ?: parent.width
+    val barHeight = bar.height.takeIf { it > 0 } ?: 0
+    val minimumWidth = (barWidth * 0.8f).roundToInt().coerceAtLeast(1)
+    val result = ArrayList<View>(4)
+
+    fun hasBottomReservation(view: View, requireClippingForPadding: Boolean): Boolean {
+        val bottomMargin = (view.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+        if (bottomMargin > 0) return true
+        if (view.paddingBottom <= 0) return false
+        if (!requireClippingForPadding) return true
+        return (view as? ViewGroup)?.clipToPadding != false
+    }
+
+    val contentSiblings = buildList {
+        repeat(parent.childCount) { index ->
+            val sibling = parent.getChildAt(index)
+            if (sibling === bar || sibling.isQQBlurViewWrapper() ||
+                sibling.visibility != View.VISIBLE
+            ) {
+                return@repeat
+            }
+            val isExplicitContentHost = sibling.id == android.R.id.tabcontent ||
+                sibling.javaClass.name == "androidx.viewpager2.widget.ViewPager2"
+            val isFullPaneContent = sibling is ViewGroup &&
+                sibling.width >= minimumWidth &&
+                sibling.height >= barHeight * 2
+            if (isExplicitContentHost || isFullPaneContent) {
+                add(sibling)
+            }
+        }
+    }
+
+    for (contentHost in contentSiblings) {
+        if (hasBottomReservation(contentHost, requireClippingForPadding = true)) {
+            result += contentHost
+        }
+        val minChildWidth = (contentHost.width * 0.85f).roundToInt().coerceAtLeast(1)
+        val minChildHeight = (contentHost.height * 0.6f).roundToInt().coerceAtLeast(1)
+        fun visit(view: View, depth: Int) {
+            if (depth > 4 || view.visibility != View.VISIBLE || view !is ViewGroup) return
+            if (view.isQQVerticalScrollContainer()) return
+            if (depth > 0 &&
+                view.width >= minChildWidth &&
+                view.height >= minChildHeight &&
+                hasBottomReservation(view, requireClippingForPadding = true)
+            ) {
+                result += view
+            }
+            repeat(view.childCount) { index ->
+                visit(view.getChildAt(index), depth + 1)
+            }
+        }
+        visit(contentHost, 0)
+    }
+
+    if (includeAncestors) {
+        var ancestor: View? = parent
+        repeat(8) {
+            val group = ancestor as? ViewGroup ?: return@repeat
+            if (hasBottomReservation(group, requireClippingForPadding = true)) {
+                result += group
+            }
+            if (group.id == android.R.id.content) return@repeat
+            ancestor = group.parent as? View
+        }
+    }
+    return result.distinct()
+}
+
+private fun View.isQQBlurViewWrapper(): Boolean =
+    generateSequence(javaClass as Class<*>?) { it.superclass }
+        .any { it.name == "com.tencent.qui.quiblurview.QQBlurViewWrapper" }
+
+private fun View.isQQVerticalScrollContainer(): Boolean =
+    generateSequence(javaClass as Class<*>?) { it.superclass }.any { type ->
+        val name = type.name
+        name == "android.widget.ScrollView" ||
+            name == "android.widget.AbsListView" ||
+            name == "android.webkit.WebView" ||
+            name.endsWith("NestedScrollView") ||
+            name.endsWith("RecyclerView")
+    }
 
 private fun qqCandidateTabCount(view: View): Int {
     if (view.javaClass.name == "com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") {

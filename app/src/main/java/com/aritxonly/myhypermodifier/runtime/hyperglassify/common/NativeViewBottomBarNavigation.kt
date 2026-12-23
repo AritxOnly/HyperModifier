@@ -101,6 +101,7 @@ internal data class NativeViewBottomBarTarget(
     val resolveTabBadge: ((View) -> Boolean)? = null,
     val resolveTabIcons: ((View, Boolean) -> NativeTabIconPair?)? = null,
     val resolveContentHost: ((View) -> View?)? = null,
+    val shouldApplyContentBottomPadding: (List<View>, Int) -> Boolean = { _, _ -> true },
     val refreshContentPaddingEverySync: Boolean = true,
     val selectedIndexMethodName: String? = null,
     val resolveSelectedIndex: ((View, List<View>) -> Int?)? = null,
@@ -526,17 +527,14 @@ private class NativeViewBottomBarHost private constructor(
     }
     private val originalBottomAlpha = nativeBottomBar.alpha
     private val originalBottomAccessibility = nativeBottomBar.importantForAccessibility
-    private val nativeChromeShells = runCatching {
-        target.resolveNativeChromeShells(nativeBottomBar)
-    }.getOrDefault(emptyList()).filter { it !== nativeBottomBar }.distinct()
-    private val nativeChromeShellsToMakeInvisible = nativeChromeShells.filterNot {
-        it.containsDescendant(nativeBottomBar)
-    }
+    private val nativeChromeShells = ArrayList<View>()
+    private val nativeChromeShellsToMakeInvisible = ArrayList<View>()
     private val originalChromeShellAlphas = IdentityHashMap<View, Float>()
     private val originalChromeShellAccessibility = IdentityHashMap<View, Int>()
     private val originalChromeShellVisibility = IdentityHashMap<View, Int>()
     private var nativeChromeShellsSuppressed = false
     private var replacingNativeChrome = false
+    private var contentBottomPaddingEnabled = true
     private var nativeBarSuppressed = false
     private var layoutTabs = emptyList<View>()
     private var nativeTabsReady = false
@@ -545,7 +543,9 @@ private class NativeViewBottomBarHost private constructor(
     private var pendingSelectionDeadlineMs = 0L
     private val composeLayoutListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
         val contentInset = view.injectedNavigationContentInsetPx()
-        if (replacingNativeChrome && applyContentPadding(contentInset)) {
+        if (replacingNativeChrome && contentBottomPaddingEnabled &&
+            applyContentPadding(contentInset)
+        ) {
             sampler?.requestCaptureBurst()
         }
     }
@@ -755,6 +755,7 @@ private class NativeViewBottomBarHost private constructor(
         }
         val nativeTabs = nativeTabViews()
         layoutTabs = nativeTabs
+        refreshNativeChromeShells()
         overlayAnchor.align(nativeBottomBar, nativeTabs)
         if (nativeTabs.size > 1) nativeTabsReady = true
         val selected = target.resolveSelectedIndex?.invoke(nativeBottomBar, nativeTabs)
@@ -829,7 +830,14 @@ private class NativeViewBottomBarHost private constructor(
         )
         val selectionChanged = next.selectedIndex != state.selectedIndex
         val becameVisible = next.visible && !state.visible
-        if (selectionChanged || becameVisible) contentPaddingPolicy.invalidate()
+        val nextPaddingEnabled = target.shouldApplyContentBottomPadding(
+            nativeTabs,
+            effectiveSelected,
+        )
+        if (selectionChanged || becameVisible || nextPaddingEnabled != contentBottomPaddingEnabled) {
+            contentPaddingPolicy.invalidate()
+        }
+        contentBottomPaddingEnabled = nextPaddingEnabled
         if (next != state) state = next
         if (selectionChanged) sampler?.invalidateSamplingContext()
         updateNativeChromeReplacement(next.visible)
@@ -910,8 +918,13 @@ private class NativeViewBottomBarHost private constructor(
                 if (contentBottomReservation.apply(reservations)) contentPaddingPolicy.invalidate()
             }
             val contentInset = overlayView.injectedNavigationContentInsetPx()
-            if (applyContentPadding(contentInset)) {
-                sampler?.requestCaptureBurst()
+            if (enabled && contentBottomPaddingEnabled) {
+                if (applyContentPadding(contentInset)) {
+                    sampler?.requestCaptureBurst()
+                }
+            } else {
+                contentBottomPadding?.dispose()
+                contentPaddingPolicy.invalidate()
             }
         } else if (replacingNativeChrome) {
             replacingNativeChrome = false
@@ -928,6 +941,24 @@ private class NativeViewBottomBarHost private constructor(
         contentBottomPadding != null &&
             contentPaddingPolicy.shouldApply(inset, target.refreshContentPaddingEverySync) &&
             contentBottomPadding.apply(inset)
+
+    private fun refreshNativeChromeShells() {
+        val resolved = runCatching {
+            target.resolveNativeChromeShells(nativeBottomBar)
+        }.getOrDefault(emptyList())
+        for (shell in resolved) {
+            if (shell === nativeBottomBar || nativeChromeShells.any { it === shell }) continue
+            nativeChromeShells += shell
+            if (!shell.containsDescendant(nativeBottomBar)) {
+                nativeChromeShellsToMakeInvisible += shell
+            }
+            if (nativeChromeShellsSuppressed) {
+                originalChromeShellAlphas.putIfAbsent(shell, shell.alpha)
+                originalChromeShellAccessibility.putIfAbsent(shell, shell.importantForAccessibility)
+                originalChromeShellVisibility.putIfAbsent(shell, shell.visibility)
+            }
+        }
+    }
 
     private fun updateNativeBarSuppression(overlayVisible: Boolean) {
         val suppress = NativeBottomBarPolicy.shouldSuppressNative(
@@ -947,9 +978,9 @@ private class NativeViewBottomBarHost private constructor(
             if (!nativeChromeShellsSuppressed) {
                 nativeChromeShellsSuppressed = true
                 nativeChromeShells.forEach { shell ->
-                    originalChromeShellAlphas[shell] = shell.alpha
-                    originalChromeShellAccessibility[shell] = shell.importantForAccessibility
-                    originalChromeShellVisibility[shell] = shell.visibility
+                    originalChromeShellAlphas.putIfAbsent(shell, shell.alpha)
+                    originalChromeShellAccessibility.putIfAbsent(shell, shell.importantForAccessibility)
+                    originalChromeShellVisibility.putIfAbsent(shell, shell.visibility)
                 }
             }
             // Some hosts animate or recreate their tab chrome after attachment. Reasserting these

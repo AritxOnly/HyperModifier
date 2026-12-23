@@ -279,4 +279,128 @@ class EcommerceNativeViewResolutionTest {
 
         assertTrue(shells.contains(host))
     }
+
+    @Test
+    fun taobaoReservesBottomNavigationInsetAboveGestureBar() {
+        val spec = EcommerceNavigationTargets.specFor("com.taobao.taobao")!!
+        val target = EcommerceNavigationTargets.createTarget(spec)
+        assertTrue(target.stableNavigationInset)
+        assertFalse(target.ignoreBottomNavigationInset)
+        assertTrue(target.retainReplacementDuringCover)
+        assertNotNull(target.resolveContentHost)
+    }
+
+    @Test
+    fun taobaoResolvesRealContentHostSiblingInsteadOfDummyInsideTabHost() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val tbTabFragmentId = 0x7f0a1504
+        val mainFragment = FrameLayout(activity)
+        val realContent = FrameLayout(activity).apply { id = tbTabFragmentId }
+        val host = TestTabHost(activity).apply { id = android.R.id.tabhost }
+        val innerLinear = android.widget.LinearLayout(activity)
+        val dummyContent = FrameLayout(activity).apply { id = tbTabFragmentId }
+        val tabWidget = TabWidget(activity).apply { id = android.R.id.tabs }
+        innerLinear.addView(FrameLayout(activity).apply { id = android.R.id.tabcontent })
+        innerLinear.addView(dummyContent, android.widget.LinearLayout.LayoutParams(1080, 0))
+        innerLinear.addView(tabWidget)
+        host.addView(innerLinear)
+        mainFragment.addView(
+            realContent,
+            FrameLayout.LayoutParams(1080, 2400).apply { bottomMargin = 144 },
+        )
+        mainFragment.addView(host, FrameLayout.LayoutParams(1080, 168))
+        activity.setContentView(mainFragment)
+
+        val resolved = findTaobaoContentHost(tabWidget, tbTabFragmentId)
+
+        assertSame(realContent, resolved)
+    }
+
+    @Test
+    fun scrollableBottomPaddingSkipsTopHeaderScrollViewAndPadsBottomFeed() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val contentHost = FrameLayout(activity)
+        val topTicker = android.widget.ScrollView(activity)
+        val mainFeed = android.widget.ScrollView(activity)
+        contentHost.addView(topTicker)
+        contentHost.addView(mainFeed)
+        activity.setContentView(contentHost)
+        contentHost.layout(0, 0, 1080, 2436)
+        topTicker.layout(180, 280, 600, 396)
+        mainFeed.layout(0, 415, 1080, 2436)
+
+        val padding = InjectedScrollableContentBottomPadding(contentHost)
+        assertTrue(padding.apply(276))
+        assertEquals(0, topTicker.paddingBottom)
+        assertTrue(topTicker.clipToPadding)
+        assertEquals(276, mainFeed.paddingBottom)
+        assertFalse(mainFeed.clipToPadding)
+
+        padding.dispose()
+        assertEquals(0, mainFeed.paddingBottom)
+        assertTrue(mainFeed.clipToPadding)
+    }
+
+    @Test
+    fun taobaoVideoTabDisablesScrollableBottomPaddingAndDetectsDarkMode() {
+        val spec = EcommerceNavigationTargets.specFor("com.taobao.taobao")!!
+        val target = EcommerceNavigationTargets.createTarget(spec)
+        assertTrue(isTaobaoVideoTabLabel("视频"))
+        assertTrue(isTaobaoVideoTabLabel("DISCOVER"))
+        assertTrue(isTaobaoVideoTabLabel("逛逛"))
+        assertFalse(isTaobaoVideoTabLabel("首页"))
+        assertFalse(isTaobaoVideoTabLabel("购物车"))
+        assertTrue(isTaobaoCartTabLabel("购物车"))
+        assertTrue(target.useHardwareBackdrop)
+
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val tabs = listOf("首页", "视频", "消息", "购物车", "我的淘宝").map { label ->
+            android.widget.TextView(activity).apply { text = label }
+        }
+        assertTrue(target.shouldApplyContentBottomPadding(tabs, 0))
+        assertFalse(target.shouldApplyContentBottomPadding(tabs, 1))
+        assertFalse(target.shouldApplyContentBottomPadding(tabs, 3))
+
+        assertTrue(isDarkColor(android.graphics.Color.BLACK))
+        assertFalse(isDarkColor(android.graphics.Color.WHITE))
+        assertFalse(isDarkColor(android.graphics.Color.TRANSPARENT))
+    }
+
+    @Test
+    fun taobaoContentMarginControllerExtendsHomeAndVideoClearsCartAndRestores() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val root = FrameLayout(activity)
+        val contentHost = FrameLayout(activity)
+        val bar = View(activity)
+        root.addView(contentHost, FrameLayout.LayoutParams(1120, 2436).apply { bottomMargin = 144 })
+        root.addView(bar, FrameLayout.LayoutParams(1120, 168))
+        activity.setContentView(root)
+        root.layout(0, 0, 1120, 2436)
+        bar.layout(0, 2268, 1120, 2436)
+
+        val controller = TaobaoContentMarginController().apply {
+            bind(bar, contentHost)
+            dockClearancePx = 252
+            replacing = true
+        }
+
+        // Home tab: content extends to the bottom of the screen.
+        controller.onCartTab = false
+        controller.apply(activity.window.decorView)
+        assertEquals(0, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+
+        // Cart tab: content reserves exact floating-dock clearance so Weex checkout bar clears dock.
+        controller.onCartTab = true
+        controller.apply(activity.window.decorView)
+        assertEquals(252, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+
+        // Full-screen video hiding the native tab bar: never restore 48dp margin while replacing.
+        bar.visibility = View.INVISIBLE
+        controller.apply(activity.window.decorView)
+        assertEquals(0, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+
+        // Disabling or disposing restores original 48dp (144px) margin.
+        controller.restore()
+        assertEquals(144, (contentHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+    }
 }

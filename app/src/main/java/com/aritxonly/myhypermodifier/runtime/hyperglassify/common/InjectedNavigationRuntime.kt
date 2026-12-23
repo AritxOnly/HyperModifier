@@ -225,13 +225,15 @@ internal class InjectedScrollableContentBottomPadding(private val contentHost: V
     )
 
     private val originalPaddings = WeakHashMap<View, OriginalPadding>()
+    private val hostLocation = IntArray(2)
+    private val viewLocation = IntArray(2)
     private var appliedInset = 0
 
     fun apply(bottomInset: Int): Boolean {
         val nextInset = bottomInset.coerceAtLeast(0)
         appliedInset = nextInset
         var changed = false
-        scrollableTargets().forEach { target ->
+        scrollableTargets(nextInset).forEach { target ->
             val original = originalPaddings.getOrPut(target) {
                 OriginalPadding(
                     target.paddingLeft,
@@ -269,20 +271,38 @@ internal class InjectedScrollableContentBottomPadding(private val contentHost: V
         originalPaddings.clear()
     }
 
-    private fun scrollableTargets(): List<View> = buildList {
-        fun collect(view: View) {
-            if (view.visibility != View.VISIBLE) return
-            if (view.isVerticalScrollContainer()) {
-                add(view)
-                // Padding the outer scrolling viewport is sufficient and avoids double-padding
-                // RecyclerViews embedded inside a NestedScrollView.
-                return
-            }
-            (view as? ViewGroup)?.let { parent ->
-                repeat(parent.childCount) { index -> collect(parent.getChildAt(index)) }
-            }
+    private fun scrollableTargets(bottomInset: Int): List<View> {
+        val hostHeight = contentHost.height
+        val checkBottomOverlap = hostHeight > 0 && bottomInset > 0
+        val hostBottom = if (checkBottomOverlap) {
+            contentHost.getLocationInWindow(hostLocation)
+            hostLocation[1] + hostHeight
+        } else {
+            0
         }
-        collect(contentHost)
+        return buildList {
+            fun collect(view: View) {
+                if (view.visibility != View.VISIBLE) return
+                if (view.isVerticalScrollContainer()) {
+                    if (!checkBottomOverlap || view.reachesBottomInsetArea(hostBottom, bottomInset)) {
+                        add(view)
+                    }
+                    // Padding the outer scrolling viewport is sufficient and avoids double-padding
+                    // RecyclerViews embedded inside a NestedScrollView.
+                    return
+                }
+                (view as? ViewGroup)?.let { parent ->
+                    repeat(parent.childCount) { index -> collect(parent.getChildAt(index)) }
+                }
+            }
+            collect(contentHost)
+        }
+    }
+
+    private fun View.reachesBottomInsetArea(hostBottom: Int, insetPx: Int): Boolean {
+        if (height <= 0) return true
+        getLocationInWindow(viewLocation)
+        return viewLocation[1] + height > hostBottom - insetPx
     }
 
     private fun View.isVerticalScrollContainer(): Boolean {
@@ -298,6 +318,10 @@ internal class InjectedScrollableContentBottomPadding(private val contentHost: V
             }
         ) return true
         if (hierarchyNames.none { it.endsWith("RecyclerView") }) return false
+        // Padding ViewPager2's internal RecyclerView shrinks full-screen pages and leaks the next page.
+        if ((parent as? View)?.javaClass?.name == "androidx.viewpager2.widget.ViewPager2") {
+            return false
+        }
 
         // RecyclerView's own canScrollVertically() reports current range, while its layout
         // manager reports orientation even before the adapter has enough rows to scroll.

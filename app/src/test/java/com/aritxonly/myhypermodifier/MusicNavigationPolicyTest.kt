@@ -28,4 +28,11 @@ class MusicNavigationPolicyTest {
             translationY = 0f,
         ))
     }
+
+    @Test
+    fun phoneTargetReservesStableNavigationInsetAboveGestureBar() {
+        val target = MusicNavigationTargets.createTarget()
+        assertTrue(target.stableNavigationInset)
+        assertFalse(target.ignoreBottomNavigationInset)
+    }
 }

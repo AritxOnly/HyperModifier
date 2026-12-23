@@ -2,13 +2,19 @@ package com.aritxonly.myhypermodifier
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TabHost
 import android.widget.TabWidget
 import android.widget.TextView
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.view.WindowCompat
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Carrier
@@ -99,7 +105,7 @@ internal object EcommerceNavigationTargets {
         else -> false
     }
 
-    private fun createTarget(spec: EcommerceNavigationSpec): NativeViewBottomBarTarget {
+    internal fun createTarget(spec: EcommerceNavigationSpec): NativeViewBottomBarTarget {
         val classNames = when (spec.packageName) {
             "com.xunmeng.pinduoduo" ->
                 setOf("com.xunmeng.pinduoduo.ui_home_activity.widget.tab.PddTabView")
@@ -230,8 +236,8 @@ internal object EcommerceNavigationTargets {
                     .firstOrNull()
                     ?: fallbackLabels.getOrNull(index)
             },
-            resolveDarkTheme = { activity, _, _, _ ->
-                HostThemeResolver.resolve(
+            resolveDarkTheme = { activity, bar, tabs, index ->
+                val baseDark = HostThemeResolver.resolve(
                     activity,
                     appSettingDark = if (spec.packageName == "com.cainiao.wireless") {
                         CainiaoThemeAccess.isDarkMode(activity)
@@ -239,6 +245,16 @@ internal object EcommerceNavigationTargets {
                         null
                     },
                 )
+                if (spec.packageName == "com.taobao.taobao") {
+                    val label = taobaoTabLabel(tabs, index)
+                    taobaoContentMarginState(activity).apply {
+                        recordBar(bar)
+                        onCartTab = isTaobaoCartTabLabel(label)
+                    }
+                    baseDark == true || isTaobaoDarkTab(activity, bar, tabs, index)
+                } else {
+                    baseDark
+                }
             },
             nativeBarVisible = { bar ->
                 // The shared host intentionally lowers native alpha after attaching.
@@ -269,7 +285,8 @@ internal object EcommerceNavigationTargets {
             sampleBackdropForTabs = { _, _ -> true },
             useHardwareBackdrop = spec.packageName == "com.ss.android.ugc.livelite" ||
                 spec.packageName == "com.taobao.idlefish" ||
-                spec.packageName == "com.jingdong.app.mall",
+                spec.packageName == "com.jingdong.app.mall" ||
+                spec.packageName == "com.taobao.taobao",
             useWindowGpuBackdrop = spec.packageName == "com.jingdong.app.mall",
             // JD's AI navigation variant insets and shifts its native tab strip. Keep the
             // injected dock centered on the full window instead of inheriting that offset.
@@ -281,32 +298,49 @@ internal object EcommerceNavigationTargets {
                     else -> 700L
                 },
             resolveContentHost = if (spec.packageName == "com.taobao.taobao") {
-                { root ->
-                    val id = root.resources.getIdentifier(
-                        "tbTabFragment",
-                        "id",
-                        "com.taobao.taobao",
-                    )
-                    root.findViewById(id)
+                { bar ->
+                    findTaobaoContentHost(bar)?.also { host ->
+                        bar.context.findHostActivity()?.let { activity ->
+                            taobaoContentMarginState(activity).bind(bar, host)
+                        }
+                    }
                 }
             } else {
                 null
             },
+            shouldApplyContentBottomPadding = if (spec.packageName == "com.taobao.taobao") {
+                { tabs, index ->
+                    val label = taobaoTabLabel(tabs, index)
+                    taobaoContentMarginStateForTabs(tabs, label)
+                    !isTaobaoVideoTabLabel(label) && !isTaobaoCartTabLabel(label)
+                }
+            } else {
+                { _, _ -> true }
+            },
+            onNavigationBoundsChanged = if (spec.packageName == "com.taobao.taobao") {
+                ::onTaobaoNavigationBoundsChanged
+            } else {
+                { _, _ -> }
+            },
+            onChromeReplacement = if (spec.packageName == "com.taobao.taobao") {
+                ::onTaobaoChromeReplacement
+            } else {
+                { _, _ -> }
+            },
             contentHostResourceName =
                 if (spec.packageName == "com.taobao.idlefish") "id_pager" else null,
-            removeContentHostBottomMargin = spec.packageName == "com.taobao.taobao",
+            removeContentHostBottomMargin = false,
             resolveContentBottomReservations =
                 if (spec.packageName == "com.taobao.idlefish") {
                     ::findIdlefishContentBottomReservations
                 } else {
                     null
                 },
-            ignoreBottomNavigationInset =
-                spec.packageName == "com.taobao.taobao" && !largeScreenDevice,
             stableNavigationInset = true,
             lateAttachWindowMs = 30_000L,
             manageWindowImmersion = spec.packageName != "com.ss.android.ugc.livelite" &&
                 spec.packageName != "com.taobao.idlefish",
+            retainReplacementDuringCover = spec.packageName == "com.taobao.taobao",
             overlayAllowed = { activity ->
                 spec.packageName != "com.ss.android.ugc.livelite" || activity.hasWindowFocus()
             },
@@ -790,6 +824,226 @@ internal fun View.directTabViews(
 
 private fun View.matchesClassHierarchy(classNames: Set<String>): Boolean =
     generateSequence(javaClass as Class<*>?) { it.superclass }.any { it.name in classNames }
+
+private val taobaoResourceIdCache = HashMap<String, Int>()
+private val taobaoContentMarginStates = WeakHashMap<Activity, TaobaoContentMarginController>()
+private val TAOBAO_FALLBACK_LABELS = listOf("首页", "视频", "逛逛", "消息", "购物车", "我的")
+
+private fun taobaoResourceId(view: View, name: String): Int {
+    val pkg = view.context?.packageName?.takeIf { it.isNotEmpty() } ?: "com.taobao.taobao"
+    val key = "$pkg:$name"
+    return synchronized(taobaoResourceIdCache) {
+        taobaoResourceIdCache.getOrPut(key) {
+            view.resources.getIdentifier(name, "id", pkg)
+        }
+    }
+}
+
+internal fun taobaoTabLabel(tabs: List<View>, index: Int): String? {
+    val tab = tabs.getOrNull(index) ?: return TAOBAO_FALLBACK_LABELS.getOrNull(index)
+    return tab.findAllTextViews()
+        .mapNotNull { it.text?.toString()?.trim()?.takeIf { value -> value.isNotEmpty() } }
+        .firstOrNull()
+        ?: tab.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: TAOBAO_FALLBACK_LABELS.getOrNull(index)
+}
+
+internal fun isTaobaoVideoTabLabel(label: String?): Boolean {
+    if (label.isNullOrBlank()) return false
+    val normalized = label.trim().lowercase()
+    return normalized.contains("视频") ||
+        normalized.contains("逛逛") ||
+        normalized.contains("discover") ||
+        normalized.contains("直播")
+}
+
+internal fun isTaobaoCartTabLabel(label: String?): Boolean {
+    if (label.isNullOrBlank()) return false
+    val normalized = label.trim().lowercase()
+    return normalized.contains("购物") || normalized.contains("cart")
+}
+
+internal fun isDarkColor(color: Int): Boolean {
+    if (Color.alpha(color) < 128) return false
+    val luma = (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color))
+    return luma < 128f
+}
+
+internal fun isTaobaoDarkTab(
+    activity: Activity,
+    bar: View,
+    tabs: List<View>,
+    index: Int,
+): Boolean {
+    val tabHost = bar.findTabHostAncestor()
+    val backgroundId = taobaoResourceId(bar, "uik_navigation_tab_background")
+    if (backgroundId != 0 && backgroundId != View.NO_ID) {
+        val bgView: View? = tabHost?.findViewById<View>(backgroundId)
+            ?: bar.rootView.findViewById(backgroundId)
+        val drawable = bgView?.background
+        if (drawable is ColorDrawable && isDarkColor(drawable.color)) {
+            return true
+        }
+    }
+    if (isTaobaoVideoTabLabel(taobaoTabLabel(tabs, index))) {
+        val lightStatus = runCatching {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .isAppearanceLightStatusBars
+        }.getOrDefault(true)
+        if (!lightStatus) return true
+    }
+    return false
+}
+
+private tailrec fun Context?.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+private fun taobaoContentMarginState(activity: Activity): TaobaoContentMarginController =
+    taobaoContentMarginStates.getOrPut(activity) { TaobaoContentMarginController() }
+
+private fun taobaoContentMarginStateForTabs(tabs: List<View>, label: String?) {
+    val activity = tabs.firstOrNull()?.context.findHostActivity() ?: return
+    taobaoContentMarginState(activity).onCartTab = isTaobaoCartTabLabel(label)
+}
+
+private fun onTaobaoNavigationBoundsChanged(activity: Activity, screenBounds: ViewBackdropBounds) {
+    if (screenBounds.height <= 0) return
+    val decor = activity.window.decorView
+    if (decor.height <= 0) return
+    val state = taobaoContentMarginState(activity)
+    state.dockClearancePx = state.computeClearancePx(decor, screenBounds)
+    if (state.replacing) state.apply(decor)
+}
+
+private fun onTaobaoChromeReplacement(activity: Activity, replacing: Boolean) {
+    val state = taobaoContentMarginState(activity)
+    state.replacing = replacing
+    if (replacing) {
+        state.apply(activity.window.decorView)
+    } else {
+        state.restore()
+    }
+}
+
+/**
+ * Single owner of Taobao's `tbTabFragment` bottom margin across all tabs:
+ * - Home / Video / Messages / Mine & full-screen hidden-bar Video: `0` so content reaches the bottom.
+ * - Cart (Weex checkout bar rendered inside `tbTabFragment`): reserves exact floating-dock clearance
+ *   so the checkout bar sits unobstructed above the capsule.
+ * - Module disabled or host disposed: restores the original `48dp` bottom margin.
+ */
+internal class TaobaoContentMarginController {
+    private val decorLocation = IntArray(2)
+    private var barRef: WeakReference<View>? = null
+    private var contentHostRef: WeakReference<View>? = null
+    private var originalBottomMargin: Int? = null
+    var onCartTab: Boolean = false
+    var replacing: Boolean = false
+    var dockClearancePx: Int = 0
+
+    fun bind(bar: View, contentHost: View) {
+        barRef = WeakReference(bar)
+        if (contentHostRef?.get() !== contentHost) {
+            contentHostRef = WeakReference(contentHost)
+            originalBottomMargin = (contentHost.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
+        }
+    }
+
+    fun recordBar(bar: View) {
+        if (barRef?.get() !== bar) barRef = WeakReference(bar)
+    }
+
+    fun computeClearancePx(decor: View, screenBounds: ViewBackdropBounds): Int {
+        decor.getLocationOnScreen(decorLocation)
+        val decorBottom = decorLocation[1] + decor.height
+        val gapPx = (4f * decor.resources.displayMetrics.density).roundToInt()
+        val maxClearance = (decor.height / 3).coerceAtLeast(0)
+        return (decorBottom - screenBounds.top + gapPx).coerceIn(0, maxClearance)
+    }
+
+    fun desiredBottomMarginPx(dockVisible: Boolean): Int {
+        if (!dockVisible || !onCartTab) return 0
+        if (dockClearancePx > 0) return dockClearancePx
+        return originalBottomMargin ?: 0
+    }
+
+    fun apply(decor: View) {
+        val host = resolveContentHost(decor) ?: return
+        val params = host.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (originalBottomMargin == null) originalBottomMargin = params.bottomMargin
+        val bar = barRef?.get()
+        val dockVisible = bar == null || (bar.isAttachedToWindow && bar.isShown && bar.height > 0)
+        val desired = desiredBottomMarginPx(dockVisible)
+        if (params.bottomMargin != desired) {
+            params.bottomMargin = desired
+            host.layoutParams = params
+        }
+    }
+
+    fun restore() {
+        val host = contentHostRef?.get()
+        val original = originalBottomMargin
+        if (host != null && original != null) {
+            val params = host.layoutParams as? ViewGroup.MarginLayoutParams
+            if (params != null && params.bottomMargin != original) {
+                params.bottomMargin = original
+                host.layoutParams = params
+            }
+        }
+        originalBottomMargin = null
+        contentHostRef = null
+        barRef = null
+    }
+
+    private fun resolveContentHost(decor: View): View? {
+        contentHostRef?.get()?.takeIf { it.isAttachedToWindow && it.rootView === decor }
+            ?.let { return it }
+        val bar = barRef?.get()?.takeIf { it.isAttachedToWindow && it.rootView === decor }
+        val found = bar?.let(::findTaobaoContentHost)
+            ?: taobaoResourceId(decor, "tbTabFragment")
+                .takeIf { it != 0 && it != View.NO_ID }
+                ?.let { id -> decor.findViewById<View>(id)?.takeIf { it.height > 0 } }
+        if (found != null) {
+            contentHostRef = WeakReference(found)
+            originalBottomMargin = (found.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
+        }
+        return found
+    }
+}
+
+/**
+ * Taobao's `tb_main_fragment` places the real `tbTabFragment` content container (with a 48dp
+ * bottom margin) as a sibling of `TBFragmentTabHost`, while `TBFragmentTabHost` also contains a
+ * zero-height dummy `FrameLayout` sharing the same `tbTabFragment` ID. Search outside `TabHost`
+ * so the real content container is always resolved.
+ */
+internal fun findTaobaoContentHost(bar: View): View? =
+    findTaobaoContentHost(bar, taobaoResourceId(bar, "tbTabFragment"))
+
+internal fun findTaobaoContentHost(bar: View, contentId: Int): View? {
+    if (contentId == 0 || contentId == View.NO_ID) return null
+    val tabHost = bar.findTabHostAncestor()
+    (tabHost?.parent as? ViewGroup)?.let { mainContainer ->
+        repeat(mainContainer.childCount) { index ->
+            val child = mainContainer.getChildAt(index)
+            if (child !== tabHost && child.id == contentId) return child
+        }
+    }
+    fun findOutsideTabHost(view: View): View? {
+        if (view === tabHost) return null
+        if (view.id == contentId) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findOutsideTabHost(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+    return findOutsideTabHost(bar.rootView)
+}
 
 internal fun View.findTaobaoTabWidget(hostClassNames: Set<String>): View? {
     val hosts = ArrayList<View>()
